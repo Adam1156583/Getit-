@@ -1,7 +1,7 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { Session } from '@supabase/supabase-js';
 import { HabitPillar, Reward, RewardCategory, SponsoredChallenge, Voucher } from '@getit/shared';
-import { Camera, CheckCircle2, Download, LogOut, Plus, QrCode, RefreshCw, Sparkles, Store } from 'lucide-react';
+import { BarChart3, Building2, Camera, CheckCircle2, Download, LogOut, Plus, QrCode, RefreshCw, Sparkles, Store } from 'lucide-react';
 import { supabase } from './lib/supabase';
 import { AuthGate } from './components/AuthGate';
 import { PartnerOnboarding } from './components/PartnerOnboarding';
@@ -71,6 +71,32 @@ export default function App() {
   const [chalGoal, setChalGoal] = useState('');
   const [chalPoints, setChalPoints] = useState('100');
   const [chalBudget, setChalBudget] = useState('2000');
+
+  // B2B License ROI Estimator state
+  const [b2bPlan, setB2bPlan] = useState<'school' | 'employer'>('school');
+  const [b2bSeats, setB2bSeats] = useState(250);
+
+  const last7Days = useMemo(() => {
+    const days: Array<{ iso: string; label: string; count: number; eur: number }> = [];
+    for (let i = 6; i >= 0; i--) {
+      const d = new Date();
+      d.setDate(d.getDate() - i);
+      const iso = d.toISOString().slice(0, 10);
+      days.push({ iso, label: iso.slice(5), count: 0, eur: 0 });
+    }
+    const byIso = new Map(days.map((d) => [d.iso, d]));
+    for (const item of history) {
+      if (!item.redeemedAt) continue;
+      const day = byIso.get(item.redeemedAt.slice(0, 10));
+      if (day) {
+        day.count += 1;
+        day.eur += Number(item.commissionRecordedEur ?? 0);
+      }
+    }
+    return days;
+  }, [history]);
+
+  const maxDailyCount = Math.max(1, ...last7Days.map((d) => d.count));
 
   useEffect(() => {
     supabase.auth.getSession().then(({ data }) => {
@@ -621,11 +647,110 @@ export default function App() {
 
             <div className="space-y-2 pt-2 border-t border-border">
               {dashboard?.challenges.map((c) => (
-                <div key={c.id} className="text-xs">
-                  <span className="font-extrabold text-dark">{c.title}</span> (+{c.bonusPoints} pts) —{' '}
-                  <span className="text-muted">€{c.budgetEur} budget</span>
+                <div key={c.id} className="flex items-center justify-between gap-2 text-xs">
+                  <div>
+                    <span className="font-extrabold text-dark">{c.title}</span> (+{c.bonusPoints} pts) —{' '}
+                    <span className="text-muted">€{c.budgetEur} budget</span>
+                  </div>
+                  <span className="rounded-full bg-canvas border border-border px-2.5 py-0.5 font-bold text-dark">
+                    {c.participantsCount} joined
+                  </span>
                 </div>
               ))}
+            </div>
+          </section>
+        </div>
+
+        {/* 7-Day Redemption Analytics & B2B License Estimator */}
+        <div className="grid gap-6 lg:grid-cols-2">
+          <section className="rounded-3xl bg-surface border border-border p-6 space-y-4">
+            <div className="flex items-center gap-2 font-black text-lg">
+              <BarChart3 className="h-5 w-5" />
+              <span>{lang === 'de' ? '7-Tage Einlösungen & Provision' : '7-Day Redemptions & Commission'}</span>
+            </div>
+            <div className="grid grid-cols-7 gap-2 items-end h-40 pt-4">
+              {last7Days.map((d) => {
+                const heightPct = Math.max(8, Math.round((d.count / maxDailyCount) * 100));
+                return (
+                  <div key={d.iso} className="flex flex-col items-center justify-end h-full gap-1.5">
+                    <span className="text-[10px] font-extrabold text-dark">
+                      {d.count > 0 ? `${d.count}` : ''}
+                    </span>
+                    <div className="w-full flex-1 flex items-end">
+                      <div
+                        style={{ height: `${heightPct}%` }}
+                        className={`w-full rounded-t-xl transition-all ${
+                          d.count > 0 ? 'bg-lime border border-dark/20' : 'bg-canvas'
+                        }`}
+                        title={`${d.iso}: ${d.count} redemptions (€${d.eur.toFixed(2)})`}
+                      />
+                    </div>
+                    <span className="text-[10px] font-bold text-muted">{d.label}</span>
+                  </div>
+                );
+              })}
+            </div>
+          </section>
+
+          <section className="rounded-3xl bg-dark text-canvas p-6 space-y-4">
+            <div className="flex items-center gap-2 font-black text-lg text-lime">
+              <Building2 className="h-5 w-5" />
+              <span>{lang === 'de' ? 'B2B Lizenz-Rechner (Schulen & Firmen)' : 'B2B School & Employer Estimator'}</span>
+            </div>
+            <div className="flex gap-2">
+              <button
+                type="button"
+                onClick={() => setB2bPlan('school')}
+                className={`flex-1 rounded-full py-2 text-xs font-extrabold ${
+                  b2bPlan === 'school' ? 'bg-lime text-dark' : 'bg-[#1D2E23] text-canvas'
+                }`}
+              >
+                Schools (€1.00 / user / mo)
+              </button>
+              <button
+                type="button"
+                onClick={() => setB2bPlan('employer')}
+                className={`flex-1 rounded-full py-2 text-xs font-extrabold ${
+                  b2bPlan === 'employer' ? 'bg-lime text-dark' : 'bg-[#1D2E23] text-canvas'
+                }`}
+              >
+                Employers (€2.00 / user / mo)
+              </button>
+            </div>
+            <div>
+              <div className="flex justify-between text-xs font-bold mb-1">
+                <span className="text-sage">Active seats</span>
+                <span className="text-lime">{b2bSeats.toLocaleString()} users</span>
+              </div>
+              <input
+                type="range"
+                min={50}
+                max={2000}
+                step={50}
+                value={b2bSeats}
+                onChange={(e) => setB2bSeats(Number(e.target.value))}
+                className="w-full accent-lime"
+              />
+            </div>
+            <div className="grid grid-cols-3 gap-3 rounded-2xl bg-[#1D2E23] p-4 text-center">
+              <div>
+                <p className="text-[10px] uppercase text-sage font-bold">Monthly</p>
+                <p className="text-lg font-black text-lime">
+                  €{(b2bSeats * (b2bPlan === 'school' ? 1 : 2)).toLocaleString()}
+                </p>
+              </div>
+              <div>
+                <p className="text-[10px] uppercase text-sage font-bold">Annual</p>
+                <p className="text-lg font-black text-canvas">
+                  €{(b2bSeats * (b2bPlan === 'school' ? 12 : 24)).toLocaleString()}
+                </p>
+              </div>
+              <div>
+                <p className="text-[10px] uppercase text-sage font-bold">Est. Habits/mo</p>
+                <p className="text-lg font-black text-lime">
+                  {(b2bSeats * 18).toLocaleString()}
+                </p>
+              </div>
             </div>
           </section>
         </div>
