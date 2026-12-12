@@ -1,0 +1,175 @@
+import React, { useEffect, useState } from 'react';
+import { PartnerCategory } from '@getit/shared';
+import { Building2, Sparkles } from 'lucide-react';
+import { supabase } from '../lib/supabase';
+
+interface PartnerRow {
+  id: string;
+  name: string;
+  category: string;
+  commission_eur_per_redemption: number;
+}
+
+interface PartnerOnboardingProps {
+  lang: 'en' | 'de';
+  onLinked: () => void;
+  onSignOut: () => void;
+}
+
+export function PartnerOnboarding({ lang, onLinked, onSignOut }: PartnerOnboardingProps) {
+  const [partners, setPartners] = useState<PartnerRow[]>([]);
+  const [name, setName] = useState('');
+  const [category, setCategory] = useState<PartnerCategory>('supermarket');
+  const [commission, setCommission] = useState('1.50');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    supabase
+      .from('partners')
+      .select('id, name, category, commission_eur_per_redemption')
+      .order('name')
+      .then(({ data }) => {
+        if (data) setPartners(data);
+      });
+  }, []);
+
+  const handleCreate = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!name.trim()) return;
+    setBusy(true);
+    setError(null);
+    try {
+      const { error: err } = await supabase.rpc('partner_register_business', {
+        p_name: name.trim(),
+        p_category: category,
+        p_commission: Number(commission) || 1.5,
+      });
+      if (err) throw err;
+      onLinked();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Unable to register partner');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleClaimDemo = async (partnerId: string) => {
+    setBusy(true);
+    setError(null);
+    try {
+      const { error: err } = await supabase.rpc('partner_claim_demo_partner', {
+        p_partner_id: partnerId,
+      });
+      if (err) throw err;
+      onLinked();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Unable to link partner');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <div className="min-h-screen bg-canvas p-6 flex items-center justify-center">
+      <div className="w-full max-w-2xl space-y-6">
+        <div className="flex items-center justify-between">
+          <h1 className="text-2xl font-black text-dark">
+            {lang === 'de' ? 'Unternehmen verknüpfen' : 'Connect Your Business'}
+          </h1>
+          <button
+            onClick={onSignOut}
+            className="rounded-full border border-dark px-4 py-1.5 text-xs font-bold text-dark"
+          >
+            {lang === 'de' ? 'Abmelden' : 'Sign Out'}
+          </button>
+        </div>
+
+        {error && (
+          <div className="rounded-xl bg-red-50 border border-red-200 p-3 text-xs font-bold text-red-700">
+            {error}
+          </div>
+        )}
+
+        <div className="grid gap-6 md:grid-cols-2">
+          <form onSubmit={handleCreate} className="rounded-3xl bg-surface border border-border p-6 space-y-4">
+            <div className="flex items-center gap-2 text-dark font-extrabold">
+              <Building2 className="h-5 w-5" />
+              <span>{lang === 'de' ? 'Neuen Partner anlegen' : 'Register New Business'}</span>
+            </div>
+            <input
+              required
+              value={name}
+              onChange={(e) => setName(e.target.value)}
+              placeholder="e.g. BioMarkt München"
+              className="w-full rounded-xl border border-border bg-canvas px-3.5 py-2.5 text-sm"
+            />
+            <select
+              value={category}
+              onChange={(e) => setCategory(e.target.value as PartnerCategory)}
+              className="w-full rounded-xl border border-border bg-canvas px-3.5 py-2.5 text-sm"
+            >
+              <option value="supermarket">Supermarket / Fresh Food</option>
+              <option value="drugstore">Drugstore</option>
+              <option value="sports_wellness">Sports & Wellness</option>
+              <option value="b2b_sponsor">B2B Sponsor (School / Employer)</option>
+              <option value="charity">Charity</option>
+            </select>
+            <div>
+              <label className="block text-xs font-bold text-muted mb-1">
+                Commission per redeemed voucher (€)
+              </label>
+              <input
+                type="number"
+                step="0.10"
+                min="0"
+                value={commission}
+                onChange={(e) => setCommission(e.target.value)}
+                className="w-full rounded-xl border border-border bg-canvas px-3.5 py-2.5 text-sm"
+              />
+            </div>
+            <button
+              type="submit"
+              disabled={busy}
+              className="w-full rounded-full bg-lime py-2.5 text-sm font-extrabold text-dark"
+            >
+              {lang === 'de' ? 'Partner erstellen' : 'Create Organization'}
+            </button>
+          </form>
+
+          <div className="rounded-3xl bg-dark text-canvas p-6 space-y-4">
+            <div className="flex items-center gap-2 text-lime font-extrabold">
+              <Sparkles className="h-5 w-5" />
+              <span>{lang === 'de' ? 'Demo-Partner übernehmen' : 'Claim Seeded Partner (Demo)'}</span>
+            </div>
+            <p className="text-xs text-sage">
+              {lang === 'de'
+                ? 'Für schnelle Tests: übernimm einen der deutschen Pilot-Partner, um Gutscheine aus der Mobile-App direkt zu scannen.'
+                : 'For testing: link to a seeded German pilot partner to validate vouchers redeemed from the mobile app.'}
+            </p>
+            <div className="space-y-2 max-h-64 overflow-y-auto pr-1">
+              {partners.map((p) => (
+                <button
+                  key={p.id}
+                  disabled={busy}
+                  onClick={() => handleClaimDemo(p.id)}
+                  className="w-full flex items-center justify-between rounded-2xl bg-[#1D2E23] px-4 py-3 text-left hover:bg-[#273E2F]"
+                >
+                  <div>
+                    <div className="text-sm font-bold text-canvas">{p.name}</div>
+                    <div className="text-[11px] text-sage">
+                      {p.category} • €{Number(p.commission_eur_per_redemption).toFixed(2)}/redemption
+                    </div>
+                  </div>
+                  <span className="rounded-full bg-lime px-3 py-1 text-[11px] font-extrabold text-dark">
+                    Select
+                  </span>
+                </button>
+              ))}
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}

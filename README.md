@@ -1,103 +1,79 @@
-# getit! — Habit-to-Reward Mobile App & Partner Platform (MVP)
+# getit! — Habit-to-Reward Mobile App & Partner Platform
 
 > **"Get your life together. And get rewarded."**
 
-**getit!** is a mobile-first habit-tracking and gamified loyalty MVP designed for students and young adults (**16+**) in Germany and the EU. It connects daily healthy habits (**Movement**, **Nutrition** without calorie counting, **Sleep**, and **Screen Time**) with real-world discounts on fresh food, drugstore essentials, sports gear, and charitable donations.
+**getit!** is a production-ready EU-GDPR habit-tracking and gamified loyalty platform built for students and young adults (**16+**) in Germany and the EU. It connects daily healthy habits (**Movement**, **Nutrition** without calorie counting, **Sleep**, and **Screen Time**) with real-world partner discounts and charitable donations.
 
 ---
 
 ## Architecture Overview
 
 ```text
-gettit/
-├── packages/shared   # TypeScript domain models, 16+ GDPR rules, points/streak logic, EN/DE i18n
-├── apps/api          # Node.js + Express + TypeScript + sql.js (SQLite, EU-GDPR schema)
-└── apps/mobile       # React Native (Expo Router) + TypeScript + NativeWind (Web, iOS, Android)
+getit/
+├── supabase/
+│   ├── migrations/          # PostgreSQL schema, EU 16+ trigger, RLS policies, atomic RPCs, catalog seed
+│   └── functions/           # gdpr-delete-account Edge Function (GDPR Art. 17 right to erasure)
+├── packages/shared          # TypeScript domain models, 16+ GDPR rules, EN/DE i18n, Supabase DB types
+├── apps/mobile              # Consumer App (Expo Router + NativeWind + Supabase Auth + EAS Build)
+├── apps/partner-web         # Dedicated Partner & B2B Web Portal (Vite + React + Tailwind + QR Scanner)
+└── apps/api                 # Legacy local SQLite mock API & Vitest suite from initial prototype
 ```
 
-### Key Implemented Features
-
-1. **EU-GDPR 16+ Onboarding & Privacy Controls (`Art. 8 / 15 / 17 / 20`)**
-   - Strict **16+ age gate** on registration, explicit EU data-processing consent (`eu-central-1`), granular per-pillar health permissions, full **JSON Data Export**, and **Right to Erasure** account deletion.
-   - Users must select **at least 2 of 4 habit pillars** to receive **+150 Welcome Points**.
-2. **4-Pillar Habit Dashboard & Health Provider Abstraction**
-   - **Movement (`Bewegung`)**: Daily step targets backed by `IHealthDataProvider` (`MockHealthProvider` simulator + `AppleHealthKitProvider` & `GoogleHealthConnectProvider` adapter stubs).
-   - **Nutrition (`Ernährung`)**: Daily fresh-food check-ins with **explicitly zero calorie counting**.
-   - **Sleep (`Schlaf`)**: Nightly sleep target check-ins & simulated health sync.
-   - **Screen Time (`Handyzeit`)**: Digital-detox cap tracker benchmarked against Germany's ~4h/day youth average.
-3. **Points Ledger, Daily Streaks, Freemium & Running Clubs**
-   - Immutable points ledger, automatic daily streak increments, 7-day milestone bonuses, and **Streak Freezes**.
-   - **Free vs. Premium (`€2.99/mo` or `€24.99/yr`)**: identical features across monthly/annual plans — disables the dashboard ad banner and grants 3 monthly streak freezes.
-   - **Running Clubs & Weekly Battles**: university/school clubs, joint run RSVPs, and live club-vs-club step battles updated automatically when users sync steps.
-4. **Rewards Marketplace, QR Vouchers & Partner / B2B Portal**
-   - Filterable categories: **Fresh Food & Supermarkets**, **Drugstores**, **Sports & Wellness**, and **Charitable Donations** (with live community social-impact metrics).
-   - Redeeming points generates a unique **alphanumeric voucher code** + **scannable QR code** + **live countdown timer**.
-   - **Partner / B2B Mock Portal**: validate voucher codes, click **Mark as Redeemed** to record partner commission (`€`), create new live coupon offers, launch sponsored challenges, and inspect B2B school/employer licensing metrics.
-   - **Bilingual EN / DE**: Instant in-app English ↔ German toggle.
+### Security & EU-GDPR Highlights
+- **Supabase EU (`eu-west-1`):** PostgreSQL 17 with **Row Level Security (RLS)** enabled on all 12 tables.
+- **Server-Side 16+ Age Gate (GDPR Art. 8):** Enforced both in client UX and in the database `auth.users` trigger + `CHECK` constraint.
+- **Anti-Tamper Points & Streaks:** Client code cannot directly modify `points_balance`, `streak_count`, `tier`, or `role` — all mutations run inside hardened `SECURITY DEFINER` Postgres RPCs.
+- **Full GDPR Data Portability & Erasure:** In-app JSON export (`Art. 15 / 20`) and cascading account deletion via the `gdpr-delete-account` Edge Function (`Art. 17`).
 
 ---
 
-## Quick Start
+## Quick Start (Live Supabase)
 
-### Prerequisites
-- **Node.js LTS** (v20+ / v26+) and **npm**
+### 1. Environment Variables
+Both apps ship with `.env.example` templates. Copy them to `.env` (gitignored) with your Supabase Project URL and Publishable Key:
 
-### 1. Install Dependencies & Build Shared Package
+- `apps/mobile/.env`: `EXPO_PUBLIC_SUPABASE_URL`, `EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY`
+- `apps/partner-web/.env`: `VITE_SUPABASE_URL`, `VITE_SUPABASE_PUBLISHABLE_KEY`
+
+### 2. Install & Build Shared Types
 
 ```bash
 npm install
 npm run build:shared
 ```
 
-### 2. Start the Backend API (`http://localhost:4000`)
-
-```bash
-npm run dev:api
-```
-
-### 3. Start the Mobile & Web Preview (`http://localhost:8081`)
-
-In a second terminal:
+### 3. Start Consumer Mobile/Web App (`http://localhost:8081`)
 
 ```bash
 npm run dev:web
-```
-
-Or launch Expo DevTools for iOS / Android (Expo Go):
-
-```bash
+# Or native dev tools / EAS dev client:
 npm run dev:mobile
 ```
 
----
-
-## Demo Account
-
-Use the **1-Click Demo Login (Laura, 18)** button on the Welcome screen, or sign in manually with:
-
-- **Email:** `laura@getit.de`
-- **Password:** `getit2026`
-
-Sample active voucher ready to test in the **Partner** validator tab: `GETIT-FRSH-2026`.
-
----
-
-## Verification & Tests
+### 4. Start Partner & B2B Web Portal (`http://localhost:5173`)
 
 ```bash
-npm run typecheck
-npm test
+npm run dev:partner
 ```
 
 ---
 
-## Pushing to GitHub
+## Building iOS & Android Binaries (Expo EAS)
 
-1. Create an empty **Private** repository on GitHub (without README or `.gitignore`).
-2. Link and push:
+`apps/mobile/eas.json` is preconfigured with `development`, `preview` (Android APK), and `production` profiles:
 
 ```bash
-git branch -M main
-git remote add origin https://github.com/<your-username>/getit-app.git
-git push -u origin main
+cd apps/mobile
+npx eas build --platform android --profile preview
+npx eas build --platform ios --profile production
+```
+
+---
+
+## Verification
+
+```bash
+npm run build:shared
+npm run typecheck
+npm run build:partner
 ```

@@ -1,0 +1,264 @@
+import React, { useState } from 'react';
+import { isAtLeast16 } from '@getit/shared';
+import { ShieldCheck, Store } from 'lucide-react';
+import { supabase } from '../lib/supabase';
+
+interface AuthGateProps {
+  lang: 'en' | 'de';
+  onToggleLang: () => void;
+}
+
+export function AuthGate({ lang, onToggleLang }: AuthGateProps) {
+  const [mode, setMode] = useState<'login' | 'register' | 'forgot'>('login');
+  const [displayName, setDisplayName] = useState('');
+  const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
+  const [dob, setDob] = useState('1998-04-12');
+  const [gdprConsent, setGdprConsent] = useState(true);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [info, setInfo] = useState<string | null>(null);
+
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setError(null);
+    setInfo(null);
+    setBusy(true);
+
+    try {
+      if (mode === 'forgot') {
+        const { error: err } = await supabase.auth.resetPasswordForEmail(email.trim().toLowerCase());
+        if (err) throw err;
+        setInfo(
+          lang === 'de'
+            ? 'Link zum Zurücksetzen gesendet! Bitte prüfe dein Postfach.'
+            : 'Password reset link sent! Please check your inbox.'
+        );
+      } else if (mode === 'register') {
+        if (!isAtLeast16(dob)) {
+          throw new Error(
+            lang === 'de'
+              ? 'Mindestalter 16 Jahre erforderlich (DSGVO Art. 8).'
+              : 'Minimum age 16 required (EU GDPR Art. 8).'
+          );
+        }
+        if (!gdprConsent) {
+          throw new Error('EU GDPR consent is required.');
+        }
+        const { data, error: err } = await supabase.auth.signUp({
+          email: email.trim().toLowerCase(),
+          password,
+          options: {
+            data: {
+              display_name: displayName.trim() || 'Partner Staff',
+              date_of_birth: dob.trim(),
+              gdpr_consent_accepted: true,
+            },
+          },
+        });
+        if (err) throw err;
+        if (!data.session) {
+          setInfo(
+            lang === 'de'
+              ? 'Bestätigungs-E-Mail gesendet! Bitte klicke den Link in deinem Postfach.'
+              : 'Confirmation email sent! Please click the link in your inbox before signing in.'
+          );
+          setMode('login');
+        }
+      } else {
+        const { error: err } = await supabase.auth.signInWithPassword({
+          email: email.trim().toLowerCase(),
+          password,
+        });
+        if (err) throw err;
+      }
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Authentication failed');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <div className="min-h-screen bg-canvas flex items-center justify-center p-6">
+      <div className="w-full max-w-md space-y-6">
+        <div className="flex items-center justify-between">
+          <div className="flex items-baseline gap-2">
+            <span className="text-3xl font-black tracking-tight text-dark">
+              getit<span className="text-sage">!</span>
+            </span>
+            <span className="rounded-full bg-dark px-3 py-1 text-xs font-bold text-lime">
+              Partner & B2B
+            </span>
+          </div>
+          <button
+            onClick={onToggleLang}
+            className="rounded-full bg-dark px-3 py-1.5 text-xs font-bold text-lime"
+          >
+            {lang.toUpperCase()}
+          </button>
+        </div>
+
+        <div className="rounded-3xl bg-dark p-6 text-canvas space-y-2">
+          <div className="inline-flex items-center gap-1.5 rounded-full bg-lime px-3 py-1 text-xs font-extrabold text-dark">
+            <Store className="h-3.5 w-3.5" />
+            {lang === 'de' ? 'Händler & Sponsoren Portal' : 'Retail & B2B Sponsor Portal'}
+          </div>
+          <h1 className="text-2xl font-black pt-1">
+            {lang === 'de'
+              ? 'Gutscheine scannen, Angebote steuern.'
+              : 'Validate QR vouchers, launch live offers.'}
+          </h1>
+          <p className="text-sm text-sage">
+            {lang === 'de'
+              ? 'Verbunden mit der Live EU-Supabase-Datenbank (DSGVO-konform).'
+              : 'Connected directly to the live EU Supabase platform (GDPR-compliant).'}
+          </p>
+        </div>
+
+        <form onSubmit={handleSubmit} className="rounded-3xl bg-surface border border-border p-6 space-y-4 shadow-sm">
+          <div className="flex gap-2 rounded-full bg-canvas p-1">
+            <button
+              type="button"
+              onClick={() => setMode('login')}
+              className={`flex-1 rounded-full py-2 text-xs font-bold ${
+                mode === 'login' ? 'bg-dark text-lime' : 'text-muted'
+              }`}
+            >
+              {lang === 'de' ? 'Anmelden' : 'Sign In'}
+            </button>
+            <button
+              type="button"
+              onClick={() => setMode('register')}
+              className={`flex-1 rounded-full py-2 text-xs font-bold ${
+                mode === 'register' ? 'bg-dark text-lime' : 'text-muted'
+              }`}
+            >
+              {lang === 'de' ? 'Partner-Konto' : 'Create Account'}
+            </button>
+          </div>
+
+          {mode === 'register' && (
+            <>
+              <div>
+                <label className="block text-xs font-bold text-muted mb-1">
+                  {lang === 'de' ? 'Name / Mitarbeiter' : 'Your Name'}
+                </label>
+                <input
+                  required
+                  value={displayName}
+                  onChange={(e) => setDisplayName(e.target.value)}
+                  placeholder="Laura M."
+                  className="w-full rounded-xl border border-border bg-canvas px-3.5 py-2.5 text-sm outline-none focus:border-dark"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-bold text-muted mb-1">
+                  {lang === 'de' ? 'Geburtsdatum (16+)' : 'Date of Birth (16+)'}
+                </label>
+                <input
+                  required
+                  type="date"
+                  value={dob}
+                  onChange={(e) => setDob(e.target.value)}
+                  className="w-full rounded-xl border border-border bg-canvas px-3.5 py-2.5 text-sm outline-none focus:border-dark"
+                />
+              </div>
+            </>
+          )}
+
+          <div>
+            <label className="block text-xs font-bold text-muted mb-1">Email</label>
+            <input
+              required
+              type="email"
+              value={email}
+              onChange={(e) => setEmail(e.target.value)}
+              placeholder="partner@frischemarkt.de"
+              className="w-full rounded-xl border border-border bg-canvas px-3.5 py-2.5 text-sm outline-none focus:border-dark"
+            />
+          </div>
+
+          {mode !== 'forgot' && (
+            <div>
+              <label className="block text-xs font-bold text-muted mb-1">
+                {lang === 'de' ? 'Passwort' : 'Password'}
+              </label>
+              <input
+                required
+                type="password"
+                minLength={6}
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+                placeholder="••••••••"
+                className="w-full rounded-xl border border-border bg-canvas px-3.5 py-2.5 text-sm outline-none focus:border-dark"
+              />
+            </div>
+          )}
+
+          {mode === 'register' && (
+            <label className="flex items-start gap-2.5 rounded-xl bg-canvas p-3 text-xs text-dark cursor-pointer">
+              <input
+                type="checkbox"
+                checked={gdprConsent}
+                onChange={(e) => setGdprConsent(e.target.checked)}
+                className="mt-0.5 accent-dark"
+              />
+              <span>
+                {lang === 'de'
+                  ? 'Ich stimme der EU-DSGVO-Datenverarbeitung zu (eu-west-1).'
+                  : 'I consent to EU-only GDPR data processing (eu-west-1).'}
+              </span>
+            </label>
+          )}
+
+          {error && (
+            <div className="rounded-xl bg-red-50 border border-red-200 p-3 text-xs font-bold text-red-700">
+              {error}
+            </div>
+          )}
+          {info && (
+            <div className="rounded-xl bg-lime/25 border border-lime p-3 text-xs font-bold text-dark">
+              {info}
+            </div>
+          )}
+
+          <button
+            type="submit"
+            disabled={busy}
+            className="w-full rounded-full bg-lime py-3 text-sm font-extrabold text-dark hover:brightness-95 disabled:opacity-50"
+          >
+            {busy
+              ? '...'
+              : mode === 'forgot'
+                ? lang === 'de'
+                  ? 'Reset-Link senden'
+                  : 'Send Reset Link'
+                : mode === 'register'
+                  ? lang === 'de'
+                    ? 'Partner-Konto erstellen'
+                    : 'Create Partner Account'
+                  : lang === 'de'
+                    ? 'Anmelden'
+                    : 'Sign In'}
+          </button>
+
+          {mode === 'login' && (
+            <button
+              type="button"
+              onClick={() => setMode('forgot')}
+              className="w-full text-center text-xs font-bold text-muted hover:text-dark"
+            >
+              {lang === 'de' ? 'Passwort vergessen?' : 'Forgot password?'}
+            </button>
+          )}
+        </form>
+
+        <div className="flex items-center justify-center gap-2 text-xs text-muted">
+          <ShieldCheck className="h-4 w-4 text-sage" />
+          <span>Protected by Supabase Auth & PostgreSQL RLS</span>
+        </div>
+      </div>
+    </div>
+  );
+}
