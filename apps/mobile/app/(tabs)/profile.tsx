@@ -16,6 +16,8 @@ import { LimeBadge } from '../../src/components/LimeBadge';
 import { useAuth } from '../../src/context/AuthContext';
 import { useLanguage } from '../../src/context/LanguageContext';
 import { api } from '../../src/services/api';
+import { scheduleDailyHabitReminder } from '../../src/services/notifications';
+import { subscriptionService } from '../../src/services/subscriptionService';
 import { COLORS } from '../../src/theme/tokens';
 
 export default function ProfileScreen() {
@@ -61,9 +63,22 @@ export default function ProfileScreen() {
     setBusy(true);
     setStatusMsg(null);
     try {
-      const res = await api.setSubscription(tier);
+      const updatedUser = await subscriptionService.purchaseTier(tier);
+      setUser(updatedUser);
+      setStatusMsg(`Plan switched to ${TIER_CONFIG[tier].label} (${subscriptionService.providerName})`);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleReminderUpdate = async (enabled: boolean, timeHHMM: string) => {
+    setBusy(true);
+    setStatusMsg(null);
+    try {
+      const res = await api.updateReminderSettings(user.id, enabled, timeHHMM);
       setUser(res.user);
-      setStatusMsg(`Plan switched to ${TIER_CONFIG[tier].label}`);
+      const notif = await scheduleDailyHabitReminder(enabled, timeHHMM, lang);
+      setStatusMsg(notif.message);
     } finally {
       setBusy(false);
     }
@@ -215,6 +230,49 @@ export default function ProfileScreen() {
           ))}
         </Card>
 
+        {/* Daily Habit Reminders */}
+        <Card style={{ gap: 10 }}>
+          <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+              <Ionicons name="notifications-outline" size={20} color={COLORS.dark} />
+              <Text style={{ fontSize: 17, fontWeight: '800', color: COLORS.dark }}>
+                {lang === 'de' ? 'Tägliche Erinnerungen' : 'Daily Habit Reminders'}
+              </Text>
+            </View>
+            <Switch
+              value={Boolean(user.dailyReminderEnabled)}
+              disabled={busy}
+              onValueChange={(v) => handleReminderUpdate(v, user.dailyReminderTime ?? '19:00')}
+              trackColor={{ false: '#D1D5DB', true: COLORS.lime }}
+              thumbColor={COLORS.dark}
+            />
+          </View>
+          <View style={{ flexDirection: 'row', gap: 8, flexWrap: 'wrap' }}>
+            {['18:00', '19:00', '20:00', '21:00'].map((slot) => {
+              const selected = (user.dailyReminderTime ?? '19:00') === slot;
+              return (
+                <Pressable
+                  key={slot}
+                  disabled={busy}
+                  onPress={() => handleReminderUpdate(true, slot)}
+                  style={{
+                    backgroundColor: selected ? COLORS.dark : '#F6F7F4',
+                    borderWidth: 1,
+                    borderColor: selected ? COLORS.dark : COLORS.border,
+                    paddingHorizontal: 14,
+                    paddingVertical: 8,
+                    borderRadius: 999,
+                  }}
+                >
+                  <Text style={{ color: selected ? COLORS.lime : COLORS.dark, fontWeight: '800', fontSize: 12 }}>
+                    {slot}
+                  </Text>
+                </Pressable>
+              );
+            })}
+          </View>
+        </Card>
+
         {/* GDPR Privacy Center */}
         <Card style={{ gap: 10 }}>
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
@@ -235,6 +293,11 @@ export default function ProfileScreen() {
             </View>
           ))}
           <Button title={t('exportData')} onPress={handleExport} variant="outline" />
+          <Button
+            title={lang === 'de' ? 'Impressum & Datenschutz (DSGVO)' : 'Privacy Policy & Impressum'}
+            onPress={() => router.push('/legal')}
+            variant="outline"
+          />
           {exportPreview && (
             <View style={{ backgroundColor: '#F6F7F4', padding: 10, borderRadius: 12 }}>
               <Text style={{ fontSize: 11, fontFamily: 'monospace', color: COLORS.dark }}>

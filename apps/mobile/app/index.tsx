@@ -5,7 +5,7 @@ import { useAuth } from '../src/context/AuthContext';
 import { COLORS } from '../src/theme/tokens';
 
 export default function IndexRedirect() {
-  const { user, loading } = useAuth();
+  const { user, loading, passwordRecoveryMode } = useAuth();
 
   if (loading) {
     return (
@@ -15,6 +15,9 @@ export default function IndexRedirect() {
     );
   }
 
+  if (passwordRecoveryMode) {
+    return <Redirect href="/(auth)/reset-password" />;
+  }
   if (!user) {
     return <Redirect href="/(auth)/welcome" />;
   }

@@ -19,6 +19,8 @@ interface AuthContextValue {
   }) => Promise<{ needsEmailConfirmation: boolean; user: UserProfile | null }>;
   resendVerification: (email: string) => Promise<void>;
   requestPasswordReset: (email: string) => Promise<void>;
+  updatePassword: (newPassword: string) => Promise<void>;
+  passwordRecoveryMode: boolean;
   completeOnboarding: (
     selectedPillars: HabitPillar[],
     pillarTargets?: Partial<PillarTargets>
@@ -33,6 +35,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [token, setToken] = useState<string | null>(null);
   const [user, setUser] = useState<UserProfile | null>(null);
   const [loading, setLoading] = useState(true);
+  const [passwordRecoveryMode, setPasswordRecoveryMode] = useState(false);
 
   const loadSessionProfile = async (accessToken: string | null, userId: string | null) => {
     if (!accessToken || !userId) {
@@ -62,7 +65,10 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         if (active) setLoading(false);
       });
 
-    const { data: sub } = supabase.auth.onAuthStateChange((_event, session) => {
+    const { data: sub } = supabase.auth.onAuthStateChange((event, session) => {
+      if (event === 'PASSWORD_RECOVERY') {
+        setPasswordRecoveryMode(true);
+      }
       loadSessionProfile(session?.access_token ?? null, session?.user?.id ?? null);
     });
 
@@ -131,6 +137,12 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     if (error) throw new Error(error.message);
   };
 
+  const updatePassword = async (newPassword: string) => {
+    const { error } = await supabase.auth.updateUser({ password: newPassword });
+    if (error) throw new Error(error.message);
+    setPasswordRecoveryMode(false);
+  };
+
   const completeOnboarding = async (
     selectedPillars: HabitPillar[],
     pillarTargets?: Partial<PillarTargets>
@@ -164,6 +176,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         register,
         resendVerification,
         requestPasswordReset,
+        updatePassword,
+        passwordRecoveryMode,
         completeOnboarding,
         refreshUser,
         logout,

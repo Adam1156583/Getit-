@@ -184,6 +184,12 @@ export default function RegisterScreen() {
         )}
 
         <Button title={t('createAccount')} onPress={handleSubmit} loading={busy} variant="lime" />
+
+        <Pressable onPress={() => router.push('/legal')} style={{ alignSelf: 'center', paddingVertical: 6 }}>
+          <Text style={{ color: COLORS.textSecondary, fontSize: 12, fontWeight: '700', textDecorationLine: 'underline' }}>
+            {lang === 'de' ? 'Datenschutzerklärung & Impressum (DSGVO)' : 'Privacy Policy & Impressum (EU GDPR)'}
+          </Text>
+        </Pressable>
       </ScrollView>
     </SafeAreaView>
   );

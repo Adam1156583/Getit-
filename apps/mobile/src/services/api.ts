@@ -59,6 +59,8 @@ export function mapProfile(row: any): UserProfile {
     lastCompletedDate: row.last_completed_date ?? null,
     pointsBalance: Number(row.points_balance ?? 0),
     clubId: row.club_id ?? null,
+    dailyReminderEnabled: Boolean(row.daily_reminder_enabled ?? false),
+    dailyReminderTime: row.daily_reminder_time ?? '19:00',
     createdAt: row.created_at,
   };
 }
@@ -399,6 +401,24 @@ export const api = {
     const { data, error } = await supabase
       .from('profiles')
       .update({ health_permissions: permissions as unknown as Record<string, boolean> })
+      .eq('id', userId)
+      .select('*')
+      .single();
+    throwIfError(error);
+    return { user: mapProfile(data) };
+  },
+
+  updateReminderSettings: async (
+    userId: string,
+    enabled: boolean,
+    timeHHMM: string
+  ): Promise<{ user: UserProfile }> => {
+    const { data, error } = await supabase
+      .from('profiles')
+      .update({
+        daily_reminder_enabled: enabled,
+        daily_reminder_time: timeHHMM,
+      })
       .eq('id', userId)
       .select('*')
       .single();
