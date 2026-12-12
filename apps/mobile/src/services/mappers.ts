@@ -42,6 +42,9 @@ export function mapProfile(row: any): UserProfile {
     dailyReminderTime: row.daily_reminder_time ?? '19:00',
     referralCode: row.referral_code ?? null,
     referredBy: row.referred_by ?? null,
+    consentVersion: row.consent_version ?? null,
+    healthDataConsentAt: row.health_data_consent_at ?? null,
+    termsAcceptedAt: row.terms_accepted_at ?? null,
     createdAt: row.created_at,
   };
 }

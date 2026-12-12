@@ -26,6 +26,9 @@ describe('@getit/mobile data mappers', () => {
       club_id: null,
       referral_code: 'GETIT-AB12CD',
       referred_by: 'user-0',
+      consent_version: '2026-12-v1',
+      health_data_consent_at: '2026-12-01T10:00:00Z',
+      terms_accepted_at: '2026-12-01T10:00:00Z',
       created_at: '2026-12-01T10:00:00Z',
     });
 
@@ -38,6 +41,9 @@ describe('@getit/mobile data mappers', () => {
     expect(profile.dailyReminderTime).toBe('19:00');
     expect(profile.referralCode).toBe('GETIT-AB12CD');
     expect(profile.referredBy).toBe('user-0');
+    expect(profile.consentVersion).toBe('2026-12-v1');
+    expect(profile.healthDataConsentAt).toBe('2026-12-01T10:00:00Z');
+    expect(profile.termsAcceptedAt).toBe('2026-12-01T10:00:00Z');
     expect(profile.adFree).toBe(true);
   });
 

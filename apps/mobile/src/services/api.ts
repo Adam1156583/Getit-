@@ -417,6 +417,20 @@ export const api = {
     return { user: mapProfile(data) };
   },
 
+  updateDisplayName: async (displayName: string): Promise<{ user: UserProfile }> => {
+    const { data, error } = await supabase.rpc('update_display_name', {
+      p_display_name: displayName,
+    });
+    throwIfError(error);
+    return { user: mapProfile(data) };
+  },
+
+  revokeAllHealthConsents: async (): Promise<{ user: UserProfile }> => {
+    const { data, error } = await supabase.rpc('revoke_all_health_consents');
+    throwIfError(error);
+    return { user: mapProfile(data) };
+  },
+
   deleteAccount: async (): Promise<{ deleted: boolean }> => {
     const { data, error } = await supabase.functions.invoke('gdpr-delete-account');
     throwIfError(error);

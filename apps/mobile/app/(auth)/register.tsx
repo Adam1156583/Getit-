@@ -3,7 +3,7 @@ import { Pressable, ScrollView, Switch, Text, TextInput, View } from 'react-nati
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
-import { ALL_PILLARS, HealthPermissions, PILLAR_LABELS, isAtLeast16 } from '@getit/shared';
+import { ALL_PILLARS, HealthPermissions, LEGAL_POLICY_VERSION, PILLAR_LABELS, isAtLeast16 } from '@getit/shared';
 import { BrandLogo } from '../../src/components/BrandLogo';
 import { Button } from '../../src/components/Button';
 import { Card } from '../../src/components/Card';
@@ -22,6 +22,8 @@ export default function RegisterScreen() {
   const [password, setPassword] = useState('');
   const [dateOfBirth, setDateOfBirth] = useState('2007-06-15');
   const [gdprConsent, setGdprConsent] = useState(false);
+  const [healthDataConsent, setHealthDataConsent] = useState(false);
+  const [termsAccepted, setTermsAccepted] = useState(false);
   const [permissions, setPermissions] = useState<HealthPermissions>({
     movement: true,
     nutrition: true,
@@ -32,6 +34,7 @@ export default function RegisterScreen() {
   const [error, setError] = useState<string | null>(null);
 
   const dobValid16Plus = isAtLeast16(dateOfBirth);
+  const anyHealthEnabled = Object.values(permissions).some(Boolean);
 
   const handleSubmit = async () => {
     setError(null);
@@ -40,7 +43,27 @@ export default function RegisterScreen() {
       return;
     }
     if (!gdprConsent) {
-      setError('Please accept the EU GDPR data processing consent.');
+      setError(
+        lang === 'de'
+          ? 'Bitte stimme der EU-DSGVO-Datenverarbeitung zu.'
+          : 'Please accept the EU GDPR data processing consent.'
+      );
+      return;
+    }
+    if (anyHealthEnabled && !healthDataConsent) {
+      setError(
+        lang === 'de'
+          ? 'Bitte erteile die gesonderte Einwilligung für Wellness-/Gesundheitsdaten (Art. 9 Abs. 2 lit. a DSGVO) oder deaktiviere die Freigaben.'
+          : 'Please grant separate explicit consent for wellness/health data (Art. 9(2)(a) GDPR) or switch off health permissions.'
+      );
+      return;
+    }
+    if (!termsAccepted) {
+      setError(
+        lang === 'de'
+          ? 'Bitte akzeptiere die Nutzungsbedingungen (AGB) und den Hinweis „Kein Medizinprodukt“.'
+          : 'Please accept the Terms of Use and the Non-Medical Wellness Disclaimer.'
+      );
       return;
     }
     if (!email.trim() || password.length < 6) {
@@ -55,6 +78,9 @@ export default function RegisterScreen() {
         displayName: displayName.trim() || 'getit! Member',
         dateOfBirth: dateOfBirth.trim(),
         gdprConsentAccepted: gdprConsent,
+        healthDataConsentAccepted: healthDataConsent,
+        termsAccepted,
+        consentVersion: LEGAL_POLICY_VERSION,
         healthPermissions: permissions,
       });
       if (result.needsEmailConfirmation) {
@@ -173,6 +199,56 @@ export default function RegisterScreen() {
             />
             <Text style={{ flex: 1, fontSize: 12, color: COLORS.dark, lineHeight: 18 }}>
               {t('gdprConsentLabel')}
+            </Text>
+          </Pressable>
+
+          <Pressable
+            onPress={() => setHealthDataConsent((v) => !v)}
+            style={{
+              flexDirection: 'row',
+              alignItems: 'flex-start',
+              gap: 10,
+              backgroundColor: healthDataConsent ? '#EEF8DC' : '#F6F7F4',
+              padding: 12,
+              borderRadius: 12,
+              borderWidth: 1,
+              borderColor: healthDataConsent ? COLORS.lime : COLORS.border,
+            }}
+          >
+            <Ionicons
+              name={healthDataConsent ? 'checkbox' : 'square-outline'}
+              size={22}
+              color={COLORS.dark}
+            />
+            <Text style={{ flex: 1, fontSize: 12, color: COLORS.dark, lineHeight: 18 }}>
+              {lang === 'de'
+                ? 'Ausdrückliche Einwilligung (Art. 9 Abs. 2 lit. a DSGVO): Ich willige in die Verarbeitung meiner gewählten Wellness-/Gewohnheitsdaten (Schritte, Schlaf, Ernährung, Bildschirmzeit) ein. Widerruf jederzeit im Profil möglich.'
+                : 'Explicit Consent (Art. 9(2)(a) GDPR): I explicitly consent to processing my selected wellness/habit metrics (steps, sleep, nutrition, screen time). Revocable anytime in Profile.'}
+            </Text>
+          </Pressable>
+
+          <Pressable
+            onPress={() => setTermsAccepted((v) => !v)}
+            style={{
+              flexDirection: 'row',
+              alignItems: 'flex-start',
+              gap: 10,
+              backgroundColor: termsAccepted ? '#EEF8DC' : '#F6F7F4',
+              padding: 12,
+              borderRadius: 12,
+              borderWidth: 1,
+              borderColor: termsAccepted ? COLORS.lime : COLORS.border,
+            }}
+          >
+            <Ionicons
+              name={termsAccepted ? 'checkbox' : 'square-outline'}
+              size={22}
+              color={COLORS.dark}
+            />
+            <Text style={{ flex: 1, fontSize: 12, color: COLORS.dark, lineHeight: 18 }}>
+              {lang === 'de'
+                ? 'Ich akzeptiere die AGB, die Widerrufsbelehrung und bestätige, dass getit! eine Lifestyle-App und kein Medizinprodukt (EU MDR) ist.'
+                : 'I accept the Terms of Use, Withdrawal Notice, and acknowledge that getit! is a lifestyle app and not a medical device (EU MDR).'}
             </Text>
           </Pressable>
         </Card>

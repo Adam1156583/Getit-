@@ -111,6 +111,25 @@ export default function WelcomeScreen() {
             </Pressable>
           </Card>
         )}
+
+        <Pressable
+          onPress={() => router.push('/legal')}
+          style={{ alignSelf: 'center', paddingVertical: 8 }}
+        >
+          <Text
+            style={{
+              color: COLORS.textSecondary,
+              fontSize: 12,
+              fontWeight: '700',
+              textDecorationLine: 'underline',
+              textAlign: 'center',
+            }}
+          >
+            {lang === 'de'
+              ? 'Impressum • Datenschutz (DSGVO) • AGB & Widerruf'
+              : 'Impressum • Privacy Policy (GDPR) • Terms & Withdrawal'}
+          </Text>
+        </Pressable>
       </ScrollView>
     </SafeAreaView>
   );

@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from 'react';
+import { LEGAL_DOCUMENTS, LEGAL_POLICY_VERSION } from '@getit/shared';
 import {
   Apple,
   ArrowRight,
@@ -85,6 +86,8 @@ export default function App() {
         city,
         age_16_plus_confirmed: true,
         gdpr_consent_accepted: true,
+        consent_version: LEGAL_POLICY_VERSION,
+        double_opt_in_required: true,
         referral_source: 'landing_web',
       });
 
@@ -408,8 +411,8 @@ export default function App() {
               />
               <span>
                 {isDe
-                  ? 'Ich stimme der Speicherung meiner E-Mail in der EU (Supabase eu-west-1) für den Beta-Start zu. Abmeldung jederzeit möglich.'
-                  : 'I consent to storing my email in the EU (Supabase eu-west-1) for beta launch updates. Unsubscribe anytime.'}
+                  ? 'Ich willige in die Speicherung meiner E-Mail in der EU (Supabase eu-west-1) für Beta-Start-Updates im Double-Opt-In-Verfahren (§ 7 UWG) ein. Widerruf & Abmeldung jederzeit möglich.'
+                  : 'I consent to storing my email in the EU (Supabase eu-west-1) for beta launch updates via Double Opt-In (§ 7 UWG). Revocable & one-click unsubscribe anytime.'}
               </span>
             </label>
 
@@ -448,22 +451,29 @@ export default function App() {
 
       {/* Footer */}
       <footer className="border-t border-border bg-surface">
-        <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-4 px-6 py-8 text-xs text-muted">
-          <div className="flex items-center gap-2">
-            <span className="font-black text-dark">getit!</span>
-            <span>• Get your life together. And get rewarded.</span>
+        <div className="mx-auto max-w-6xl px-6 py-8 space-y-3 text-xs text-muted">
+          <div className="flex flex-wrap items-center justify-between gap-4">
+            <div className="flex items-center gap-2">
+              <span className="font-black text-dark">getit!</span>
+              <span>• Get your life together. And get rewarded.</span>
+            </div>
+            <div className="flex flex-wrap gap-5 font-bold">
+              <button onClick={() => setLegalModal('impressum')} className="hover:text-dark underline">
+                Impressum
+              </button>
+              <button onClick={() => setLegalModal('privacy')} className="hover:text-dark underline">
+                {isDe ? 'Datenschutz (DSGVO)' : 'Privacy (EU GDPR)'}
+              </button>
+              <button onClick={() => setLegalModal('terms')} className="hover:text-dark underline">
+                {isDe ? 'AGB & Widerruf' : 'Terms & Withdrawal'}
+              </button>
+            </div>
           </div>
-          <div className="flex gap-5 font-bold">
-            <button onClick={() => setLegalModal('impressum')} className="hover:text-dark">
-              Impressum
-            </button>
-            <button onClick={() => setLegalModal('privacy')} className="hover:text-dark">
-              {isDe ? 'Datenschutz (DSGVO)' : 'Privacy (EU GDPR)'}
-            </button>
-            <button onClick={() => setLegalModal('terms')} className="hover:text-dark">
-              {isDe ? 'Nutzungsbedingungen' : 'Terms'}
-            </button>
-          </div>
+          <p className="text-[11px] text-muted">
+            {isDe
+              ? 'Lifestyle- & Motivations-App — kein Medizinprodukt (EU MDR 2017/745). Keine Drittanbieter-Tracking-Cookies (§ 25 TDDDG).'
+              : 'Lifestyle & habit app — not a medical device (EU MDR 2017/745). No third-party tracking cookies (§ 25 TDDDG).'}
+          </p>
         </div>
       </footer>
 
@@ -475,20 +485,23 @@ export default function App() {
         >
           <div
             onClick={(e) => e.stopPropagation()}
-            className="w-full max-w-lg rounded-3xl bg-surface p-6 space-y-4"
+            className="w-full max-w-2xl max-h-[85vh] overflow-y-auto rounded-3xl bg-surface p-6 space-y-4"
           >
-            <div className="flex items-center justify-between">
-              <h3 className="text-lg font-black">
-                {legalModal === 'impressum'
-                  ? 'Impressum'
-                  : legalModal === 'privacy'
-                    ? isDe
-                      ? 'Datenschutzerklärung (DSGVO)'
-                      : 'Privacy Policy (EU GDPR)'
-                    : isDe
-                      ? 'Nutzungsbedingungen'
-                      : 'Terms of Use'}
-              </h3>
+            <div className="flex items-center justify-between gap-4 sticky top-0 bg-surface pb-2 border-b border-border">
+              <div>
+                <h3 className="text-lg font-black">
+                  {legalModal === 'impressum'
+                    ? 'Impressum (§ 5 DDG)'
+                    : legalModal === 'privacy'
+                      ? isDe
+                        ? 'Datenschutzerklärung (DSGVO & TDDDG)'
+                        : 'Privacy Policy (EU GDPR & TDDDG)'
+                      : isDe
+                        ? 'Nutzungsbedingungen & Widerrufsbelehrung'
+                        : 'Terms of Use & Withdrawal Notice'}
+                </h3>
+                <p className="text-[11px] font-bold text-muted">Policy {LEGAL_POLICY_VERSION}</p>
+              </div>
               <button
                 type="button"
                 aria-label={isDe ? 'Schließen' : 'Close'}
@@ -498,19 +511,19 @@ export default function App() {
                 <X className="h-4 w-4" />
               </button>
             </div>
-            <p className="text-sm text-muted leading-relaxed">
-              {legalModal === 'impressum'
-                ? isDe
-                  ? 'getit! UG (haftungsbeschränkt) i.G., München, Deutschland. Kontakt: hello@getit.de • Datenschutzbeauftragter (DSB): privacy@getit.de.'
-                  : 'getit! UG (limited liability, in formation), Munich, Germany. Contact: hello@getit.de • Data Protection Officer (DPO): privacy@getit.de.'
+            <div className="space-y-4">
+              {(legalModal === 'impressum'
+                ? LEGAL_DOCUMENTS[lang].impressum
                 : legalModal === 'privacy'
-                  ? isDe
-                    ? 'Alle Daten werden DSGVO-konform ausschließlich auf EU-Servern (Supabase EU West, eu-west-1) gespeichert. Gemäß Art. 8 DSGVO beträgt das Mindestalter 16 Jahre. Du hast jederzeit das Recht auf Auskunft, Export (Art. 20 DSGVO) und Löschung (Art. 17 DSGVO).'
-                    : 'All personal data is processed under EU GDPR strictly on EU servers (Supabase EU West, eu-west-1). Per GDPR Art. 8, minimum age is 16 years. You have the right to access, export (GDPR Art. 20), and permanently erase your account (GDPR Art. 17) at any time.'
-                  : isDe
-                    ? 'Die Nutzung der getit! Basis-App sowie die Eintragung auf die Warteliste sind kostenlos. Gesammelte Punkte können im Marktplatz gegen teilnehmende Partner-Gutscheine oder Spenden eingelöst werden.'
-                    : 'The core getit! app and waitlist registration are free to use. Earned habit points can be redeemed in the Marketplace for participating partner vouchers or charitable donations.'}
-            </p>
+                  ? LEGAL_DOCUMENTS[lang].privacy
+                  : [...LEGAL_DOCUMENTS[lang].terms, ...LEGAL_DOCUMENTS[lang].withdrawal]
+              ).map((sec) => (
+                <div key={sec.title} className="space-y-1">
+                  <h4 className="text-xs font-extrabold text-dark">{sec.title}</h4>
+                  <p className="text-xs text-muted leading-relaxed whitespace-pre-line">{sec.body}</p>
+                </div>
+              ))}
+            </div>
           </div>
         </div>
       )}

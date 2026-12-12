@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { PartnerCategory } from '@getit/shared';
 import { Building2, Sparkles } from 'lucide-react';
 import { supabase } from '../lib/supabase';
+import { LegalModal, PartnerLegalTab } from './LegalModal';
 
 interface PartnerRow {
   id: string;
@@ -23,6 +24,7 @@ export function PartnerOnboarding({ lang, onLinked, onSignOut }: PartnerOnboardi
   const [commission, setCommission] = useState('1.50');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [legalTab, setLegalTab] = useState<PartnerLegalTab>(null);
 
   useEffect(() => {
     supabase
@@ -169,7 +171,21 @@ export function PartnerOnboarding({ lang, onLinked, onSignOut }: PartnerOnboardi
             </div>
           </div>
         </div>
+
+        <footer className="flex flex-wrap items-center justify-center gap-4 pt-2 text-xs font-bold text-muted">
+          <button type="button" onClick={() => setLegalTab('impressum')} className="hover:text-dark underline">
+            Impressum
+          </button>
+          <button type="button" onClick={() => setLegalTab('privacy')} className="hover:text-dark underline">
+            {lang === 'de' ? 'Datenschutz (DSGVO)' : 'Privacy (EU GDPR)'}
+          </button>
+          <button type="button" onClick={() => setLegalTab('b2b')} className="hover:text-dark underline">
+            {lang === 'de' ? 'AGB & B2B / AVV' : 'Terms & B2B DPA'}
+          </button>
+        </footer>
       </div>
+
+      <LegalModal tab={legalTab} lang={lang} onClose={() => setLegalTab(null)} />
     </div>
   );
 }

@@ -63,23 +63,30 @@ test.describe('getit! Live End-to-End Browser QA', () => {
     const wasDuplicate = await alreadyBanner.isVisible();
 
     // Open & close Impressum, Privacy, and Terms modals in EN/DE + Escape key
+    await expect(page.getByText(/Double Opt-In \(§ 7 UWG\)/)).toBeVisible();
+    await expect(page.getByText(/§ 25 TDDDG/)).toBeVisible();
+
     await page.getByRole('button', { name: 'Impressum' }).click();
-    await expect(page.getByText(/Munich, Germany/)).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Impressum (§ 5 DDG)' })).toBeVisible();
+    await expect(page.getByText(/§ 36 VSBG/).first()).toBeVisible();
     await page.keyboard.press('Escape');
-    await expect(page.getByText(/Munich, Germany/)).not.toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Impressum (§ 5 DDG)' })).not.toBeVisible();
 
     await page.getByRole('button', { name: 'Privacy (EU GDPR)' }).click();
-    await expect(page.getByText(/All personal data is processed under EU GDPR/)).toBeVisible();
+    await expect(page.getByText(/BayLDA/).first()).toBeVisible();
+    await expect(page.getByText(/Art\. 9\(2\)\(a\) GDPR/).first()).toBeVisible();
     await page.keyboard.press('Escape');
-    await expect(page.getByText(/All personal data is processed under EU GDPR/)).not.toBeVisible();
+    await expect(page.getByText(/BayLDA/).first()).not.toBeVisible();
 
-    await page.getByRole('button', { name: 'Terms' }).click();
-    await expect(page.getByText(/The core getit! app and waitlist registration/)).toBeVisible();
+    await page.getByRole('button', { name: 'Terms & Withdrawal' }).click();
+    await expect(page.getByText(/NOT a medical device/).first()).toBeVisible();
+    await expect(page.getByText(/§ 355 BGB/).first()).toBeVisible();
     await page.keyboard.press('Escape');
 
     await page.getByRole('button', { name: 'EN', exact: true }).click();
     await page.getByRole('button', { name: 'Datenschutz (DSGVO)' }).click();
-    await expect(page.getByText(/Supabase EU West/)).toBeVisible();
+    await expect(page.getByText(/Supabase EU West/).first()).toBeVisible();
+    await expect(page.getByText(/BayLDA/).first()).toBeVisible();
     await page.getByRole('button', { name: 'Schließen' }).click();
 
     expect(pageErrors).toEqual([]);
@@ -125,7 +132,14 @@ test.describe('getit! Live End-to-End Browser QA', () => {
 
     await page.getByText('EN / DE').click();
     await expect(page.getByText('Get your life together. Und werd belohnt.')).toBeVisible();
+    await expect(page.getByText('Impressum • Datenschutz (DSGVO) • AGB & Widerruf')).toBeVisible();
     await page.getByText('DE / EN').click();
+
+    // § 5 DDG 2-click reachability: Legal screen reachable directly from Welcome
+    await page.getByText('Impressum • Privacy Policy (GDPR) • Terms & Withdrawal').click();
+    await expect(page.getByText(/§ 5 DDG/).first()).toBeVisible();
+    await expect(page.getByText(/BayLDA/).first()).toBeVisible();
+    await page.getByText('Back', { exact: true }).last().click();
 
     // Forgot password validation when email is empty
     await page.getByText('Forgot password?').click();
@@ -163,10 +177,23 @@ test.describe('getit! Live End-to-End Browser QA', () => {
     await page.getByText('Create Account (16+)').last().click();
     await expect(page.getByText('Please accept the EU GDPR data processing consent.')).toBeVisible();
 
+    // Check general GDPR consent, but leave Art. 9(2)(a) health consent unchecked -> must block!
+    await page.getByText(/I consent to EU-only data processing/).click();
+    await page.getByText('Create Account (16+)').last().click();
+    await expect(
+      page.getByText(/Please grant separate explicit consent for wellness\/health data/)
+    ).toBeVisible();
+
+    // Check Art. 9(2)(a) health consent, but leave Terms unchecked -> must block!
+    await page.getByText(/Explicit Consent \(Art\. 9\(2\)\(a\) GDPR\)/).click();
+    await page.getByText('Create Account (16+)').last().click();
+    await expect(page.getByText(/Terms of Use and the Non-Medical Wellness Disclaimer/)).toBeVisible();
+
     // Open Legal screen
     await page.getByText('Privacy Policy & Impressum (EU GDPR)').click();
     await expect(page.getByText('Impressum', { exact: true })).toBeVisible();
-    await expect(page.getByText(/eu-west-1/).last()).toBeVisible();
+    await expect(page.getByText(/eu-west-1/).first()).toBeVisible();
+    await expect(page.getByText(/NOT a medical device/).first()).toBeVisible();
 
     expect(pageErrors).toEqual([]);
     expect(consoleErrors).toEqual([]);
@@ -230,12 +257,32 @@ test.describe('getit! Live End-to-End Browser QA', () => {
     await page.getByRole('button', { name: 'DE', exact: true }).click();
 
     await page.getByRole('button', { name: 'Create Account' }).click();
+
+    // ECJ Planet49 compliance: GDPR & Terms checkboxes MUST start unchecked
+    const regCheckboxes = page.locator('form input[type="checkbox"]');
+    await expect(regCheckboxes.nth(0)).not.toBeChecked();
+    await expect(regCheckboxes.nth(1)).not.toBeChecked();
+
     await page.getByPlaceholder('Laura M.').fill('QA Partner');
     await page.locator('input[type="date"]').fill('2012-01-01');
     await page.getByPlaceholder('partner@frischemarkt.de').fill('qa-partner@example.com');
     await page.getByPlaceholder('••••••••').fill('TestPass123!');
     await page.getByRole('button', { name: 'Create Partner Account' }).click();
     await expect(page.getByText(/Minimum age 16 required/i)).toBeVisible();
+
+    // Even with 16+ DOB, unchecked GDPR opt-in must be blocked
+    await page.locator('input[type="date"]').fill('1995-05-15');
+    await page.getByRole('button', { name: 'Create Partner Account' }).click();
+    await expect(page.getByText(/Explicit EU GDPR data-processing consent is required/i)).toBeVisible();
+
+    // § 5 DDG Legal modals reachable from Partner AuthGate
+    await page.getByRole('button', { name: 'Impressum' }).click();
+    await expect(page.getByRole('heading', { name: 'Impressum (§ 5 DDG)' })).toBeVisible();
+    await page.keyboard.press('Escape');
+
+    await page.getByRole('button', { name: 'Privacy (EU GDPR)' }).click();
+    await expect(page.getByText(/BayLDA/).first()).toBeVisible();
+    await page.keyboard.press('Escape');
 
     await page.getByRole('button', { name: 'Sign In' }).click();
     await page.getByRole('button', { name: 'Forgot password?' }).click();

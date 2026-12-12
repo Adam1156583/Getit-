@@ -384,8 +384,14 @@ export default function HomeScreen() {
             </Text>
             {challenges.map((chal) => (
               <Card key={chal.id} style={{ gap: 10 }}>
-                <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
-                  <LimeBadge label={chal.partnerName} variant="dark" />
+                <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 6 }}>
+                  <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+                    <LimeBadge label={chal.partnerName} variant="dark" />
+                    <LimeBadge
+                      label={lang === 'de' ? 'Anzeige / Gesponsert' : 'Sponsored'}
+                      variant="muted"
+                    />
+                  </View>
                   <LimeBadge label={`+${chal.bonusPoints} pts`} variant="lime" />
                 </View>
                 <Text style={{ fontSize: 16, fontWeight: '800', color: COLORS.dark }}>{chal.title}</Text>

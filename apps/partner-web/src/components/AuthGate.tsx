@@ -1,7 +1,8 @@
 import React, { useState } from 'react';
-import { isAtLeast16 } from '@getit/shared';
+import { LEGAL_POLICY_VERSION, isAtLeast16 } from '@getit/shared';
 import { ShieldCheck, Store } from 'lucide-react';
 import { supabase } from '../lib/supabase';
+import { LegalModal, PartnerLegalTab } from './LegalModal';
 
 interface AuthGateProps {
   lang: 'en' | 'de';
@@ -14,7 +15,9 @@ export function AuthGate({ lang, onToggleLang }: AuthGateProps) {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [dob, setDob] = useState('1998-04-12');
-  const [gdprConsent, setGdprConsent] = useState(true);
+  const [gdprConsent, setGdprConsent] = useState(false);
+  const [termsAccepted, setTermsAccepted] = useState(false);
+  const [legalTab, setLegalTab] = useState<PartnerLegalTab>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [info, setInfo] = useState<string | null>(null);
@@ -48,7 +51,18 @@ export function AuthGate({ lang, onToggleLang }: AuthGateProps) {
           );
         }
         if (!gdprConsent) {
-          throw new Error('EU GDPR consent is required.');
+          throw new Error(
+            lang === 'de'
+              ? 'Ausdrückliche EU-DSGVO-Einwilligung erforderlich (Opt-in).'
+              : 'Explicit EU GDPR data-processing consent is required (opt-in).'
+          );
+        }
+        if (!termsAccepted) {
+          throw new Error(
+            lang === 'de'
+              ? 'Bitte akzeptiere die Partner-/B2B-Bedingungen und Hinweise zur Auftragsverarbeitung (AVV).'
+              : 'Please accept the Partner/B2B Terms and Art. 28 GDPR Data Processing notice.'
+          );
         }
         const { data, error: err } = await supabase.auth.signUp({
           email: email.trim().toLowerCase(),
@@ -58,6 +72,8 @@ export function AuthGate({ lang, onToggleLang }: AuthGateProps) {
               display_name: displayName.trim() || 'Partner Staff',
               date_of_birth: dob.trim(),
               gdpr_consent_accepted: true,
+              terms_accepted: true,
+              consent_version: LEGAL_POLICY_VERSION,
             },
           },
         });
@@ -202,19 +218,35 @@ export function AuthGate({ lang, onToggleLang }: AuthGateProps) {
           )}
 
           {mode === 'register' && (
-            <label className="flex items-start gap-2.5 rounded-xl bg-canvas p-3 text-xs text-dark cursor-pointer">
-              <input
-                type="checkbox"
-                checked={gdprConsent}
-                onChange={(e) => setGdprConsent(e.target.checked)}
-                className="mt-0.5 accent-dark"
-              />
-              <span>
-                {lang === 'de'
-                  ? 'Ich stimme der EU-DSGVO-Datenverarbeitung zu (eu-west-1).'
-                  : 'I consent to EU-only GDPR data processing (eu-west-1).'}
-              </span>
-            </label>
+            <div className="space-y-2.5">
+              <label className="flex items-start gap-2.5 rounded-xl bg-canvas p-3 text-xs text-dark cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={gdprConsent}
+                  onChange={(e) => setGdprConsent(e.target.checked)}
+                  className="mt-0.5 accent-dark"
+                />
+                <span>
+                  {lang === 'de'
+                    ? 'Ich willige ausdrücklich in die EU-DSGVO-Datenverarbeitung auf EU-Servern (eu-west-1) ein (jederzeit widerrufbar).'
+                    : 'I explicitly consent to EU-GDPR data processing on EU servers (eu-west-1), revocable anytime.'}
+                </span>
+              </label>
+
+              <label className="flex items-start gap-2.5 rounded-xl bg-canvas p-3 text-xs text-dark cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={termsAccepted}
+                  onChange={(e) => setTermsAccepted(e.target.checked)}
+                  className="mt-0.5 accent-dark"
+                />
+                <span>
+                  {lang === 'de'
+                    ? 'Ich akzeptiere die Partner-/B2B-Bedingungen sowie den Hinweis zum AVV (Art. 28 DSGVO).'
+                    : 'I accept the Partner & B2B Terms and the Art. 28 GDPR Data Processing (DPA/AVV) notice.'}
+                </span>
+              </label>
+            </div>
           )}
 
           {error && (
@@ -279,9 +311,23 @@ export function AuthGate({ lang, onToggleLang }: AuthGateProps) {
 
         <div className="flex items-center justify-center gap-2 text-xs text-muted">
           <ShieldCheck className="h-4 w-4 text-sage" />
-          <span>Protected by Supabase Auth & PostgreSQL RLS</span>
+          <span>Protected by Supabase Auth & PostgreSQL RLS • No Tracking Cookies (§ 25 TDDDG)</span>
         </div>
+
+        <footer className="flex flex-wrap items-center justify-center gap-4 text-xs font-bold text-muted">
+          <button type="button" onClick={() => setLegalTab('impressum')} className="hover:text-dark underline">
+            Impressum
+          </button>
+          <button type="button" onClick={() => setLegalTab('privacy')} className="hover:text-dark underline">
+            {lang === 'de' ? 'Datenschutz (DSGVO)' : 'Privacy (EU GDPR)'}
+          </button>
+          <button type="button" onClick={() => setLegalTab('b2b')} className="hover:text-dark underline">
+            {lang === 'de' ? 'AGB & B2B / AVV' : 'Terms & B2B DPA'}
+          </button>
+        </footer>
       </div>
+
+      <LegalModal tab={legalTab} lang={lang} onClose={() => setLegalTab(null)} />
     </div>
   );
 }

@@ -15,6 +15,9 @@ interface AuthContextValue {
     displayName: string;
     dateOfBirth: string;
     gdprConsentAccepted: boolean;
+    healthDataConsentAccepted?: boolean;
+    termsAccepted?: boolean;
+    consentVersion?: string;
     healthPermissions: HealthPermissions;
   }) => Promise<{ needsEmailConfirmation: boolean; user: UserProfile | null }>;
   resendVerification: (email: string) => Promise<void>;
@@ -106,6 +109,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     displayName: string;
     dateOfBirth: string;
     gdprConsentAccepted: boolean;
+    healthDataConsentAccepted?: boolean;
+    termsAccepted?: boolean;
+    consentVersion?: string;
     healthPermissions: HealthPermissions;
   }): Promise<{ needsEmailConfirmation: boolean; user: UserProfile | null }> => {
     const { data, error } = await supabase.auth.signUp({
@@ -116,6 +122,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           display_name: payload.displayName.trim(),
           date_of_birth: payload.dateOfBirth.trim(),
           gdpr_consent_accepted: payload.gdprConsentAccepted,
+          health_data_consent_accepted: Boolean(payload.healthDataConsentAccepted),
+          terms_accepted: Boolean(payload.termsAccepted),
+          consent_version: payload.consentVersion ?? '2026-12-v1',
           health_permissions: payload.healthPermissions,
         },
       },

@@ -19,6 +19,7 @@ import {
   filterRedemptionHistory,
 } from './lib/analytics';
 import { AuthGate } from './components/AuthGate';
+import { LegalModal, PartnerLegalTab } from './components/LegalModal';
 import { PartnerOnboarding } from './components/PartnerOnboarding';
 import { QrScannerModal } from './components/QrScannerModal';
 
@@ -87,6 +88,7 @@ export default function App() {
   const [b2bPlan, setB2bPlan] = useState<'school' | 'employer'>('school');
   const [b2bSeats, setB2bSeats] = useState(250);
   const [ledgerSearch, setLedgerSearch] = useState('');
+  const [legalTab, setLegalTab] = useState<PartnerLegalTab>(null);
 
   const isDe = lang === 'de';
 
@@ -985,11 +987,32 @@ export default function App() {
         </section>
       </main>
 
+      <footer className="border-t border-border bg-surface mt-8">
+        <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-4 px-6 py-5 text-xs text-muted">
+          <span>
+            getit! Partner & B2B Portal • {isDe ? 'Keine Tracking-Cookies (§ 25 TDDDG)' : 'No Tracking Cookies (§ 25 TDDDG)'}
+          </span>
+          <div className="flex flex-wrap gap-4 font-bold">
+            <button type="button" onClick={() => setLegalTab('impressum')} className="hover:text-dark underline">
+              Impressum
+            </button>
+            <button type="button" onClick={() => setLegalTab('privacy')} className="hover:text-dark underline">
+              {isDe ? 'Datenschutz (DSGVO)' : 'Privacy (EU GDPR)'}
+            </button>
+            <button type="button" onClick={() => setLegalTab('b2b')} className="hover:text-dark underline">
+              {isDe ? 'AGB & B2B / AVV' : 'Terms & B2B DPA'}
+            </button>
+          </div>
+        </div>
+      </footer>
+
       <QrScannerModal
         open={scannerOpen}
         onClose={() => setScannerOpen(false)}
         onScan={(decoded) => handleValidate(decoded)}
       />
+
+      <LegalModal tab={legalTab} lang={lang} onClose={() => setLegalTab(null)} />
     </div>
   );
 }

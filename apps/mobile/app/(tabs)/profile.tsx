@@ -39,6 +39,7 @@ export default function ProfileScreen() {
   const [referralCode, setReferralCode] = useState<string | null>(user?.referralCode ?? null);
   const [referralsCount, setReferralsCount] = useState(0);
   const [friendCodeInput, setFriendCodeInput] = useState('');
+  const [editDisplayName, setEditDisplayName] = useState(user?.displayName ?? '');
   const [editPillars, setEditPillars] = useState<HabitPillar[]>(user?.selectedPillars ?? ['movement', 'nutrition']);
   const [editTargets, setEditTargets] = useState<PillarTargets>(
     user?.pillarTargets ?? { movement: 8000, nutrition: 3, sleep: 7.5, screen_time: 180 }
@@ -46,6 +47,7 @@ export default function ProfileScreen() {
 
   useEffect(() => {
     if (user) {
+      setEditDisplayName(user.displayName);
       setEditPillars(user.selectedPillars);
       setEditTargets(user.pillarTargets);
     }
@@ -96,9 +98,72 @@ export default function ProfileScreen() {
     try {
       const updatedUser = await subscriptionService.purchaseTier(tier);
       setUser(updatedUser);
-      setStatusMsg(`Plan switched to ${TIER_CONFIG[tier].label} (${subscriptionService.providerName})`);
+      setStatusMsg(
+        tier === 'free'
+          ? lang === 'de'
+            ? 'Abo erfolgreich gekündigt (§ 312k BGB). Dein Konto nutzt wieder die kostenlose Basis-Version.'
+            : 'Subscription cancelled (§ 312k BGB). Your account has been switched back to the Free tier.'
+          : `Plan switched to ${TIER_CONFIG[tier].label} (${subscriptionService.providerName})`
+      );
     } catch (e: unknown) {
       setErrorMsg(e instanceof Error ? e.message : 'Unable to switch subscription tier');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleRestorePurchases = async () => {
+    setBusy(true);
+    setStatusMsg(null);
+    setErrorMsg(null);
+    try {
+      const restored = await subscriptionService.restorePurchases(user.id);
+      setUser(restored);
+      setStatusMsg(
+        lang === 'de'
+          ? `Käufe synchronisiert: Aktiver Tarif ist ${TIER_CONFIG[restored.tier].label}.`
+          : `Purchases synced: Active plan is ${TIER_CONFIG[restored.tier].label}.`
+      );
+    } catch (e: unknown) {
+      setErrorMsg(e instanceof Error ? e.message : 'Unable to restore purchases');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleSaveDisplayName = async () => {
+    setBusy(true);
+    setStatusMsg(null);
+    setErrorMsg(null);
+    try {
+      const res = await api.updateDisplayName(editDisplayName);
+      setUser(res.user);
+      setStatusMsg(
+        lang === 'de'
+          ? 'Anzeigename gemäß Art. 16 DSGVO berichtigt!'
+          : 'Display name updated (GDPR Art. 16 Rectification)!'
+      );
+    } catch (e: unknown) {
+      setErrorMsg(e instanceof Error ? e.message : 'Unable to update display name');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleRevokeAllHealth = async () => {
+    setBusy(true);
+    setStatusMsg(null);
+    setErrorMsg(null);
+    try {
+      const res = await api.revokeAllHealthConsents();
+      setUser(res.user);
+      setStatusMsg(
+        lang === 'de'
+          ? 'Alle Gesundheitsdaten-Einwilligungen widerrufen (Art. 7 Abs. 3 DSGVO).'
+          : 'All health-data permissions revoked with immediate effect (GDPR Art. 7(3)).'
+      );
+    } catch (e: unknown) {
+      setErrorMsg(e instanceof Error ? e.message : 'Unable to revoke health permissions');
     } finally {
       setBusy(false);
     }
@@ -311,8 +376,10 @@ export default function ProfileScreen() {
             <Text style={{ fontSize: 17, fontWeight: '800', color: COLORS.dark }}>{t('subscriptionTitle')}</Text>
             <LimeBadge label={TIER_CONFIG[user.tier].label} variant={user.adFree ? 'lime' : 'muted'} />
           </View>
-          <Text style={{ fontSize: 12, color: COLORS.textSecondary }}>
-            Core habits & rewards stay free forever. Monthly (€2.99/mo) & Annual (€24.99/yr) include identical ad-free experience + 3 monthly streak freezes.
+          <Text style={{ fontSize: 12, color: COLORS.textSecondary, lineHeight: 18 }}>
+            {lang === 'de'
+              ? 'Die Basis-App bleibt dauerhaft kostenlos. Monatlich (2,99 €/Mon., inkl. MwSt.) & Jährlich (24,99 €/Jahr, inkl. MwSt.) bieten Werbefreiheit + 3 monatliche Streak-Freezes. Minderjährige (16–17) benötigen die Einwilligung der Erziehungsberechtigten (§§ 107, 110 BGB). 14 Tage Widerrufsrecht (§ 355 BGB).'
+              : 'Core habits & rewards stay free forever. Monthly (€2.99/mo, incl. VAT) & Annual (€24.99/yr, incl. VAT) include an ad-free experience + 3 monthly streak freezes. Minors aged 16–17 require guardian consent for paid plans (§§ 107, 110 BGB). 14-day withdrawal right (§ 355 BGB).'}
           </Text>
           <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
             {(['free', 'premium_monthly', 'premium_yearly'] as SubscriptionTier[]).map((tierKey) => {
@@ -337,11 +404,29 @@ export default function ProfileScreen() {
                     {cfg.label}
                   </Text>
                   <Text style={{ color: active ? COLORS.textOnDark : COLORS.textSecondary, fontSize: 12, marginTop: 2 }}>
-                    {cfg.priceEur === 0 ? '€0' : `€${cfg.priceEur}/${cfg.interval === 'month' ? 'mo' : 'yr'}`}
+                    {cfg.priceEur === 0
+                      ? '€0'
+                      : `€${cfg.priceEur}/${cfg.interval === 'month' ? 'mo' : 'yr'} (${lang === 'de' ? 'inkl. MwSt.' : 'incl. VAT'})`}
                   </Text>
                 </Pressable>
               );
             })}
+          </View>
+          <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
+            {user.tier !== 'free' && (
+              <Button
+                title={lang === 'de' ? 'Abo hier kündigen (§ 312k BGB)' : 'Cancel Subscription (§ 312k BGB)'}
+                onPress={() => handleSubscriptionChange('free')}
+                disabled={busy}
+                variant="danger"
+              />
+            )}
+            <Button
+              title={lang === 'de' ? 'Käufe wiederherstellen' : 'Restore Purchases'}
+              onPress={handleRestorePurchases}
+              disabled={busy}
+              variant="outline"
+            />
           </View>
         </Card>
 
@@ -605,6 +690,40 @@ export default function ProfileScreen() {
             <Ionicons name="shield-checkmark" size={20} color={COLORS.dark} />
             <Text style={{ fontSize: 17, fontWeight: '800', color: COLORS.dark }}>{t('gdprCenter')}</Text>
           </View>
+          <Text style={{ fontSize: 11, color: COLORS.textSecondary, lineHeight: 16 }}>
+            {lang === 'de'
+              ? 'Das Deaktivieren eines Bereichs widerruft deine Einwilligung nach Art. 9 Abs. 2 lit. a & Art. 7 Abs. 3 DSGVO mit sofortiger Wirkung.'
+              : 'Switching any pillar off immediately withdraws your Art. 9(2)(a) & Art. 7(3) GDPR health-data consent going forward.'}
+          </Text>
+          {/* Art. 16 Rectification: Display Name */}
+          <View style={{ gap: 6 }}>
+            <Text style={{ fontSize: 12, fontWeight: '700', color: COLORS.textSecondary }}>
+              {lang === 'de' ? 'Anzeigename berichtigen (Art. 16 DSGVO)' : 'Rectify Display Name (GDPR Art. 16)'}
+            </Text>
+            <View style={{ flexDirection: 'row', gap: 8, alignItems: 'center' }}>
+              <TextInput
+                value={editDisplayName}
+                onChangeText={setEditDisplayName}
+                style={{
+                  flex: 1,
+                  backgroundColor: '#F6F7F4',
+                  borderWidth: 1,
+                  borderColor: COLORS.border,
+                  borderRadius: 12,
+                  paddingHorizontal: 12,
+                  paddingVertical: 9,
+                  fontSize: 14,
+                  color: COLORS.dark,
+                }}
+              />
+              <Button
+                title={lang === 'de' ? 'Speichern' : 'Save'}
+                onPress={handleSaveDisplayName}
+                disabled={busy}
+                variant="outline"
+              />
+            </View>
+          </View>
           {ALL_PILLARS.map((p) => (
             <View key={p} style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
               <Text style={{ fontSize: 13, fontWeight: '600', color: COLORS.dark }}>
@@ -618,6 +737,16 @@ export default function ProfileScreen() {
               />
             </View>
           ))}
+          <Button
+            title={
+              lang === 'de'
+                ? 'Alle Gesundheits-Einwilligungen widerrufen (Art. 7 Abs. 3)'
+                : 'Revoke All Health Permissions (GDPR Art. 7(3))'
+            }
+            onPress={handleRevokeAllHealth}
+            disabled={busy}
+            variant="outline"
+          />
           <Button title={t('exportData')} onPress={handleExport} loading={busy} variant="outline" />
           <Button
             title={lang === 'de' ? 'Impressum & Datenschutz (DSGVO)' : 'Privacy Policy & Impressum'}

@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import {
   ALL_PILLARS,
+  LEGAL_DOCUMENTS,
+  LEGAL_POLICY_VERSION,
   NUTRITION_CHALLENGE_ITEMS,
   PILLAR_LABELS,
   REFERRAL_BONUS_POINTS,
@@ -145,5 +147,37 @@ describe('@getit/shared domain rules', () => {
     expect(full.activeDays).toBe(7);
     expect(full.totalWeeklyPoints).toBe(630);
     expect(full.consistencyPct).toBe(100);
+  });
+
+  it('includes mandatory German & EU legal disclosures in both EN and DE', () => {
+    expect(LEGAL_POLICY_VERSION).toMatch(/^\d{4}-\d{2}-v\d+$/);
+
+    for (const lang of ['en', 'de'] as const) {
+      const bundle = LEGAL_DOCUMENTS[lang];
+      const impressumText = bundle.impressum.map((s) => `${s.title} ${s.body}`).join(' ');
+      const privacyText = bundle.privacy.map((s) => `${s.title} ${s.body}`).join(' ');
+      const termsText = bundle.terms.map((s) => `${s.title} ${s.body}`).join(' ');
+      const withdrawalText = bundle.withdrawal.map((s) => `${s.title} ${s.body}`).join(' ');
+      const b2bText = bundle.b2b.map((s) => `${s.title} ${s.body}`).join(' ');
+
+      expect(impressumText).toContain('§ 5 DDG');
+      expect(impressumText).toContain('§ 36 VSBG');
+      expect(impressumText).not.toContain('ec.europa.eu/consumers/odr');
+
+      expect(privacyText).toContain('BayLDA');
+      expect(privacyText).toContain('TDDDG');
+      expect(privacyText).toContain('Art. 9(2)(a)');
+      expect(privacyText).toContain('eu-west-1');
+      expect(privacyText).toContain('16');
+
+      expect(termsText).toContain('MDR');
+      expect(termsText).toContain('ZAG');
+      expect(termsText).toContain('312k BGB');
+      expect(termsText).toMatch(/VAT|MwSt\./);
+
+      expect(withdrawalText).toContain('14');
+      expect(withdrawalText).toContain('355 BGB');
+      expect(b2bText).toMatch(/AVV|DPA/);
+    }
   });
 });

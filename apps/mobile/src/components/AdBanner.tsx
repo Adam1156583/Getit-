@@ -8,7 +8,8 @@ interface AdBannerProps {
 }
 
 export function AdBanner({ onUpgradePress }: AdBannerProps) {
-  const { t } = useLanguage();
+  const { lang, t } = useLanguage();
+  const isDe = lang === 'de';
 
   return (
     <Pressable
@@ -26,8 +27,8 @@ export function AdBanner({ onUpgradePress }: AdBannerProps) {
       }}
     >
       <View style={{ flex: 1 }}>
-        <Text style={{ fontSize: 11, fontWeight: '700', color: COLORS.sage, marginBottom: 2 }}>
-          AD • FREE TIER
+        <Text style={{ fontSize: 11, fontWeight: '800', color: COLORS.sage, marginBottom: 2 }}>
+          {isDe ? 'WERBUNG • KOSTENLOSE VERSION' : 'AD • FREE TIER'}
         </Text>
         <Text style={{ fontSize: 12, color: COLORS.textSecondary, fontWeight: '600' }}>
           {t('sponsoredAdLabel')}
@@ -39,10 +40,14 @@ export function AdBanner({ onUpgradePress }: AdBannerProps) {
           paddingHorizontal: 10,
           paddingVertical: 6,
           borderRadius: 999,
+          alignItems: 'center',
         }}
       >
         <Text style={{ color: COLORS.lime, fontSize: 11, fontWeight: '700' }}>
-          €2.99/mo
+          {isDe ? '2,99 €/Mon.' : '€2.99/mo'}
+        </Text>
+        <Text style={{ color: COLORS.sage, fontSize: 9, fontWeight: '700' }}>
+          {isDe ? 'inkl. MwSt.' : 'incl. VAT'}
         </Text>
       </View>
     </Pressable>

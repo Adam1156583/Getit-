@@ -290,6 +290,7 @@ export type Database = {
           ad_free: boolean
           age_verified_16_plus: boolean
           club_id: string | null
+          consent_version: string
           created_at: string
           daily_reminder_enabled: boolean
           daily_reminder_time: string
@@ -298,6 +299,7 @@ export type Database = {
           email: string
           eu_region: string
           gdpr_consent_at: string
+          health_data_consent_at: string | null
           health_permissions: NonNullable<Json>
           id: string
           last_completed_date: string | null
@@ -311,6 +313,7 @@ export type Database = {
           selected_pillars: string[]
           streak_count: number
           streak_freezes_remaining: number
+          terms_accepted_at: string
           tier: string
         }
         ComputedFields: never
@@ -318,6 +321,7 @@ export type Database = {
           ad_free?: boolean
           age_verified_16_plus?: boolean
           club_id?: string | null
+          consent_version?: string
           created_at?: string
           daily_reminder_enabled?: boolean
           daily_reminder_time?: string
@@ -326,6 +330,7 @@ export type Database = {
           email: string
           eu_region?: string
           gdpr_consent_at?: string
+          health_data_consent_at?: string | null
           health_permissions?: NonNullable<Json>
           id: string
           last_completed_date?: string | null
@@ -339,12 +344,14 @@ export type Database = {
           selected_pillars?: string[]
           streak_count?: number
           streak_freezes_remaining?: number
+          terms_accepted_at?: string
           tier?: string
         }
         Update: {
           ad_free?: boolean
           age_verified_16_plus?: boolean
           club_id?: string | null
+          consent_version?: string
           created_at?: string
           daily_reminder_enabled?: boolean
           daily_reminder_time?: string
@@ -353,6 +360,7 @@ export type Database = {
           email?: string
           eu_region?: string
           gdpr_consent_at?: string
+          health_data_consent_at?: string | null
           health_permissions?: NonNullable<Json>
           id?: string
           last_completed_date?: string | null
@@ -366,6 +374,7 @@ export type Database = {
           selected_pillars?: string[]
           streak_count?: number
           streak_freezes_remaining?: number
+          terms_accepted_at?: string
           tier?: string
         }
         Relationships: [
@@ -593,7 +602,9 @@ export type Database = {
         Row: {
           age_16_plus_confirmed: boolean
           city: string
+          consent_version: string
           created_at: string
+          double_opt_in_required: boolean
           email: string
           gdpr_consent_accepted: boolean
           gdpr_consent_at: string
@@ -604,7 +615,9 @@ export type Database = {
         Insert: {
           age_16_plus_confirmed: boolean
           city: string
+          consent_version?: string
           created_at?: string
+          double_opt_in_required?: boolean
           email: string
           gdpr_consent_accepted: boolean
           gdpr_consent_at?: string
@@ -614,7 +627,9 @@ export type Database = {
         Update: {
           age_16_plus_confirmed?: boolean
           city?: string
+          consent_version?: string
           created_at?: string
+          double_opt_in_required?: boolean
           email?: string
           gdpr_consent_accepted?: boolean
           gdpr_consent_at?: string
@@ -695,6 +710,7 @@ export type Database = {
           ad_free: boolean
           age_verified_16_plus: boolean
           club_id: string | null
+          consent_version: string
           created_at: string
           daily_reminder_enabled: boolean
           daily_reminder_time: string
@@ -703,6 +719,7 @@ export type Database = {
           email: string
           eu_region: string
           gdpr_consent_at: string
+          health_data_consent_at: string | null
           health_permissions: NonNullable<Json>
           id: string
           last_completed_date: string | null
@@ -716,6 +733,7 @@ export type Database = {
           selected_pillars: string[]
           streak_count: number
           streak_freezes_remaining: number
+          terms_accepted_at: string
           tier: string
         }
         SetofOptions: {
@@ -750,6 +768,7 @@ export type Database = {
           ad_free: boolean
           age_verified_16_plus: boolean
           club_id: string | null
+          consent_version: string
           created_at: string
           daily_reminder_enabled: boolean
           daily_reminder_time: string
@@ -758,6 +777,7 @@ export type Database = {
           email: string
           eu_region: string
           gdpr_consent_at: string
+          health_data_consent_at: string | null
           health_permissions: NonNullable<Json>
           id: string
           last_completed_date: string | null
@@ -771,6 +791,7 @@ export type Database = {
           selected_pillars: string[]
           streak_count: number
           streak_freezes_remaining: number
+          terms_accepted_at: string
           tier: string
         }
         SetofOptions: {
@@ -862,12 +883,13 @@ export type Database = {
       }
       partner_validate_voucher: { Args: { p_code: string }; Returns: Json }
       redeem_reward: { Args: { p_reward_id: string }; Returns: Json }
-      set_subscription_tier: {
-        Args: { p_tier: string }
+      revoke_all_health_consents: {
+        Args: Record<PropertyKey, never>
         Returns: {
           ad_free: boolean
           age_verified_16_plus: boolean
           club_id: string | null
+          consent_version: string
           created_at: string
           daily_reminder_enabled: boolean
           daily_reminder_time: string
@@ -876,6 +898,7 @@ export type Database = {
           email: string
           eu_region: string
           gdpr_consent_at: string
+          health_data_consent_at: string | null
           health_permissions: NonNullable<Json>
           id: string
           last_completed_date: string | null
@@ -889,6 +912,46 @@ export type Database = {
           selected_pillars: string[]
           streak_count: number
           streak_freezes_remaining: number
+          terms_accepted_at: string
+          tier: string
+        }
+        SetofOptions: {
+          from: "*"
+          to: "profiles"
+          isOneToOne: true
+          isSetofReturn: false
+        }
+      }
+      set_subscription_tier: {
+        Args: { p_tier: string }
+        Returns: {
+          ad_free: boolean
+          age_verified_16_plus: boolean
+          club_id: string | null
+          consent_version: string
+          created_at: string
+          daily_reminder_enabled: boolean
+          daily_reminder_time: string
+          date_of_birth: string
+          display_name: string
+          email: string
+          eu_region: string
+          gdpr_consent_at: string
+          health_data_consent_at: string | null
+          health_permissions: NonNullable<Json>
+          id: string
+          last_completed_date: string | null
+          longest_streak: number
+          onboarding_completed: boolean
+          pillar_targets: NonNullable<Json>
+          points_balance: number
+          referral_code: string
+          referred_by: string | null
+          role: string
+          selected_pillars: string[]
+          streak_count: number
+          streak_freezes_remaining: number
+          terms_accepted_at: string
           tier: string
         }
         SetofOptions: {
@@ -908,12 +971,13 @@ export type Database = {
         Returns: Json
       }
       toggle_event_rsvp: { Args: { p_event_id: string }; Returns: Json }
-      update_habit_preferences: {
-        Args: { p_pillars: string[]; p_targets: Json }
+      update_display_name: {
+        Args: { p_display_name: string }
         Returns: {
           ad_free: boolean
           age_verified_16_plus: boolean
           club_id: string | null
+          consent_version: string
           created_at: string
           daily_reminder_enabled: boolean
           daily_reminder_time: string
@@ -922,6 +986,7 @@ export type Database = {
           email: string
           eu_region: string
           gdpr_consent_at: string
+          health_data_consent_at: string | null
           health_permissions: NonNullable<Json>
           id: string
           last_completed_date: string | null
@@ -935,6 +1000,46 @@ export type Database = {
           selected_pillars: string[]
           streak_count: number
           streak_freezes_remaining: number
+          terms_accepted_at: string
+          tier: string
+        }
+        SetofOptions: {
+          from: "*"
+          to: "profiles"
+          isOneToOne: true
+          isSetofReturn: false
+        }
+      }
+      update_habit_preferences: {
+        Args: { p_pillars: string[]; p_targets: Json }
+        Returns: {
+          ad_free: boolean
+          age_verified_16_plus: boolean
+          club_id: string | null
+          consent_version: string
+          created_at: string
+          daily_reminder_enabled: boolean
+          daily_reminder_time: string
+          date_of_birth: string
+          display_name: string
+          email: string
+          eu_region: string
+          gdpr_consent_at: string
+          health_data_consent_at: string | null
+          health_permissions: NonNullable<Json>
+          id: string
+          last_completed_date: string | null
+          longest_streak: number
+          onboarding_completed: boolean
+          pillar_targets: NonNullable<Json>
+          points_balance: number
+          referral_code: string
+          referred_by: string | null
+          role: string
+          selected_pillars: string[]
+          streak_count: number
+          streak_freezes_remaining: number
+          terms_accepted_at: string
           tier: string
         }
         SetofOptions: {
@@ -950,6 +1055,7 @@ export type Database = {
           ad_free: boolean
           age_verified_16_plus: boolean
           club_id: string | null
+          consent_version: string
           created_at: string
           daily_reminder_enabled: boolean
           daily_reminder_time: string
@@ -958,6 +1064,7 @@ export type Database = {
           email: string
           eu_region: string
           gdpr_consent_at: string
+          health_data_consent_at: string | null
           health_permissions: NonNullable<Json>
           id: string
           last_completed_date: string | null
@@ -971,6 +1078,7 @@ export type Database = {
           selected_pillars: string[]
           streak_count: number
           streak_freezes_remaining: number
+          terms_accepted_at: string
           tier: string
         }
         SetofOptions: {
@@ -986,6 +1094,7 @@ export type Database = {
           ad_free: boolean
           age_verified_16_plus: boolean
           club_id: string | null
+          consent_version: string
           created_at: string
           daily_reminder_enabled: boolean
           daily_reminder_time: string
@@ -994,6 +1103,7 @@ export type Database = {
           email: string
           eu_region: string
           gdpr_consent_at: string
+          health_data_consent_at: string | null
           health_permissions: NonNullable<Json>
           id: string
           last_completed_date: string | null
@@ -1007,6 +1117,7 @@ export type Database = {
           selected_pillars: string[]
           streak_count: number
           streak_freezes_remaining: number
+          terms_accepted_at: string
           tier: string
         }
         SetofOptions: {

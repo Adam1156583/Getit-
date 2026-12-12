@@ -69,6 +69,9 @@ export interface UserProfile {
   referralCode?: string | null;
   referredBy?: string | null;
   referralsCount?: number;
+  consentVersion?: string | null;
+  healthDataConsentAt?: string | null;
+  termsAcceptedAt?: string | null;
   createdAt: string;
 }
 
