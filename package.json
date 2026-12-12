@@ -6,16 +6,19 @@
     "packages/shared",
     "apps/api",
     "apps/mobile",
-    "apps/partner-web"
+    "apps/partner-web",
+    "apps/landing"
   ],
   "scripts": {
     "dev:api": "npm run dev --workspace=@getit/api",
     "dev:web": "npm run web --workspace=@getit/mobile",
     "dev:mobile": "npm run start --workspace=@getit/mobile",
     "dev:partner": "npm run dev --workspace=@getit/partner-web",
+    "dev:landing": "npm run dev --workspace=@getit/landing",
     "build:partner": "npm run build --workspace=@getit/partner-web",
+    "build:landing": "npm run build --workspace=@getit/landing",
     "build:shared": "npm run build --workspace=@getit/shared",
-    "typecheck": "npm run typecheck --workspace=@getit/shared && npm run typecheck --workspace=@getit/api && npm run typecheck --workspace=@getit/mobile && npm run typecheck --workspace=@getit/partner-web",
+    "typecheck": "npm run typecheck --workspace=@getit/shared && npm run typecheck --workspace=@getit/api && npm run typecheck --workspace=@getit/mobile && npm run typecheck --workspace=@getit/partner-web && npm run typecheck --workspace=@getit/landing",
     "test": "npm test --workspace=@getit/api"
   }
 }

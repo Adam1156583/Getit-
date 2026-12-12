@@ -1,0 +1,494 @@
+import React, { useEffect, useState } from 'react';
+import {
+  Apple,
+  ArrowRight,
+  CheckCircle2,
+  Footprints,
+  Gift,
+  HeartHandshake,
+  Moon,
+  ShieldCheck,
+  Smartphone,
+  Sparkles,
+  Users,
+  X,
+} from 'lucide-react';
+import { supabase } from './lib/supabase';
+
+type LegalModal = 'impressum' | 'privacy' | 'terms' | null;
+
+const CITIES = ['Munich', 'Berlin', 'Hamburg', 'Cologne', 'Frankfurt', 'Heidelberg', 'Other (DE / EU)'];
+
+export default function App() {
+  const [lang, setLang] = useState<'en' | 'de'>('en');
+  const [waitlistCount, setWaitlistCount] = useState<number>(120);
+
+  const [email, setEmail] = useState('');
+  const [city, setCity] = useState('Munich');
+  const [age16Plus, setAge16Plus] = useState(false);
+  const [gdprConsent, setGdprConsent] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [submitted, setSubmitted] = useState<'new' | 'already' | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [legalModal, setLegalModal] = useState<LegalModal>(null);
+
+  const isDe = lang === 'de';
+
+  const refreshCount = async () => {
+    const { data, error: err } = await supabase.rpc('get_waitlist_count');
+    if (!err && typeof data === 'number') {
+      setWaitlistCount(data);
+    }
+  };
+
+  useEffect(() => {
+    refreshCount();
+  }, []);
+
+  const handleJoinWaitlist = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setError(null);
+    setSubmitted(null);
+
+    if (!age16Plus) {
+      setError(
+        isDe
+          ? 'Bitte bestätige, dass du mindestens 16 Jahre alt bist (DSGVO Art. 8).'
+          : 'Please confirm you are at least 16 years old (EU GDPR Art. 8).'
+      );
+      return;
+    }
+    if (!gdprConsent) {
+      setError(
+        isDe
+          ? 'Bitte stimme der EU-DSGVO-Datenverarbeitung zu.'
+          : 'Please accept the EU-GDPR privacy consent.'
+      );
+      return;
+    }
+
+    setBusy(true);
+    try {
+      const { error: insertErr } = await supabase.from('waitlist_signups').insert({
+        email: email.trim().toLowerCase(),
+        city,
+        age_16_plus_confirmed: true,
+        gdpr_consent_accepted: true,
+        referral_source: 'landing_web',
+      });
+
+      if (insertErr) {
+        if (insertErr.code === '23505') {
+          setSubmitted('already');
+          return;
+        }
+        throw insertErr;
+      }
+
+      setSubmitted('new');
+      setEmail('');
+      await refreshCount();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Unable to join waitlist');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <div className="min-h-screen bg-canvas text-dark">
+      {/* Header */}
+      <header className="sticky top-0 z-30 border-b border-border bg-canvas/90 backdrop-blur">
+        <div className="mx-auto flex max-w-6xl items-center justify-between px-6 py-4">
+          <div className="flex items-center gap-3">
+            <span className="text-2xl font-black tracking-tight">
+              getit<span className="text-sage">!</span>
+            </span>
+            <span className="hidden sm:inline-block rounded-full bg-lime px-3 py-0.5 text-xs font-extrabold text-dark">
+              {isDe ? 'Ab 16 • Kostenlos' : '16+ • Free'}
+            </span>
+          </div>
+
+          <nav className="flex items-center gap-3">
+            <a
+              href="#pillars"
+              className="hidden md:inline-block text-sm font-bold text-muted hover:text-dark"
+            >
+              {isDe ? '4 Bereiche' : '4 Pillars'}
+            </a>
+            <a
+              href="#waitlist"
+              className="rounded-full bg-dark px-4 py-2 text-xs font-extrabold text-lime hover:opacity-90"
+            >
+              {isDe ? 'Platz sichern' : 'Join Waitlist'}
+            </a>
+            <button
+              onClick={() => setLang((l) => (l === 'en' ? 'de' : 'en'))}
+              className="rounded-full border border-border bg-surface px-3 py-1.5 text-xs font-extrabold text-dark"
+            >
+              {lang.toUpperCase()}
+            </button>
+          </nav>
+        </div>
+      </header>
+
+      {/* Hero Section */}
+      <section className="mx-auto max-w-6xl px-6 py-14 lg:py-20 grid gap-10 lg:grid-cols-12 items-center">
+        <div className="lg:col-span-7 space-y-6">
+          <div className="inline-flex items-center gap-2 rounded-full bg-surface border border-border px-4 py-1.5 text-xs font-extrabold text-dark shadow-sm">
+            <Sparkles className="h-3.5 w-3.5 text-sage" />
+            <span>
+              {waitlistCount.toLocaleString()} {isDe ? 'junge Menschen auf der Warteliste' : 'students & young adults on the waitlist'}
+            </span>
+          </div>
+
+          <h1 className="text-4xl sm:text-5xl lg:text-6xl font-black tracking-tight leading-[1.06]">
+            Get your life together.{' '}
+            <span className="inline-block rounded-2xl bg-lime px-3 py-1 text-dark">
+              {isDe ? 'Und werd belohnt.' : 'And get rewarded.'}
+            </span>
+          </h1>
+
+          <p className="text-base sm:text-lg text-muted max-w-xl leading-relaxed">
+            {isDe
+              ? 'Gesunde Ernährung ist oft teurer als Fast Food. getit! verwandelt Schritte, frisches Essen (ohne Kalorienzählen), Schlaf und weniger Handyzeit in echte Supermarkt-Rabatte, Drogerie-Gutscheine & Spenden.'
+              : 'Healthy food often costs more than ultra-processed snacks. getit! turns daily steps, fresh-food habits (zero calorie counting), sleep, and digital detox into real supermarket discounts, drugstore vouchers & charitable donations.'}
+          </p>
+
+          <div className="flex flex-wrap gap-3">
+            <a
+              href="#waitlist"
+              className="inline-flex items-center gap-2 rounded-full bg-dark px-6 py-3.5 text-sm font-extrabold text-lime hover:opacity-95"
+            >
+              <span>{isDe ? 'Jetzt +150 Startpunkte sichern' : 'Claim +150 Welcome Points'}</span>
+              <ArrowRight className="h-4 w-4" />
+            </a>
+            <a
+              href="#pillars"
+              className="inline-flex items-center gap-2 rounded-full border-2 border-dark px-6 py-3.5 text-sm font-extrabold text-dark hover:bg-surface"
+            >
+              {isDe ? 'Wie es funktioniert' : 'How it works'}
+            </a>
+          </div>
+
+          <div className="flex flex-wrap gap-5 pt-2 text-xs font-bold text-muted">
+            <span className="inline-flex items-center gap-1.5">
+              <ShieldCheck className="h-4 w-4 text-dark" />
+              {isDe ? 'Daten bleiben in der EU' : 'EU-only GDPR storage'}
+            </span>
+            <span className="inline-flex items-center gap-1.5">
+              <CheckCircle2 className="h-4 w-4 text-dark" />
+              {isDe ? 'Garantiert ohne Kalorienzählen' : 'Zero calorie counting'}
+            </span>
+          </div>
+        </div>
+
+        {/* App Preview Mockup Card (mirrors Figure 1 in Businessplan) */}
+        <div className="lg:col-span-5">
+          <div className="rounded-[32px] bg-dark p-6 text-canvas shadow-2xl space-y-5 border border-[#223528]">
+            <div className="flex items-center justify-between">
+              <span className="text-xl font-black">
+                getit<span className="text-lime">!</span>
+              </span>
+              <span className="rounded-full bg-[#1D2E23] px-3 py-1 text-xs font-bold text-lime">
+                🔥 7 {isDe ? 'Tage-Serie' : 'day streak'}
+              </span>
+            </div>
+
+            <div className="rounded-2xl bg-[#1D2E23] p-5">
+              <p className="text-xs font-bold uppercase text-sage">
+                {isDe ? 'Dein Punktestand' : 'Points Balance'}
+              </p>
+              <p className="text-4xl font-black text-lime mt-1">2,480 pts</p>
+              <div className="mt-4 space-y-2 text-xs">
+                <div className="flex justify-between">
+                  <span>{isDe ? 'Bewegung • 8.200 Schritte' : 'Movement • 8,200 steps'}</span>
+                  <span className="text-lime font-bold">+50 pts ✓</span>
+                </div>
+                <div className="h-2 rounded-full bg-dark overflow-hidden">
+                  <div className="h-full w-[92%] bg-lime rounded-full" />
+                </div>
+                <div className="flex justify-between pt-1">
+                  <span>{isDe ? 'Ernährung • Frisches Obst' : 'Nutrition • Fresh produce'}</span>
+                  <span className="text-lime font-bold">+40 pts ✓</span>
+                </div>
+                <div className="h-2 rounded-full bg-dark overflow-hidden">
+                  <div className="h-full w-full bg-lime rounded-full" />
+                </div>
+              </div>
+            </div>
+
+            <div className="rounded-2xl bg-lime p-4 text-dark flex items-center justify-between">
+              <div>
+                <p className="text-[11px] font-extrabold uppercase opacity-75">FrischeMarkt Regional</p>
+                <p className="text-base font-black">
+                  {isDe ? '20% auf Obst & Gemüse' : '20% off Fresh Fruit & Veggies'}
+                </p>
+              </div>
+              <span className="rounded-full bg-dark px-3 py-1.5 text-xs font-extrabold text-lime">
+                120 pts
+              </span>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      {/* 4 Pillars Section */}
+      <section id="pillars" className="bg-dark text-canvas py-16">
+        <div className="mx-auto max-w-6xl px-6 space-y-10">
+          <div className="max-w-2xl space-y-3">
+            <span className="rounded-full bg-lime px-3 py-1 text-xs font-extrabold text-dark">
+              {isDe ? 'Vier Bereiche. Du wählst zwei.' : 'Four Pillars. You Pick Two.'}
+            </span>
+            <h2 className="text-3xl sm:text-4xl font-black">
+              {isDe
+                ? 'Kleine tägliche Ziele statt strenger Diäten.'
+                : 'Achievable daily habits instead of strict diets.'}
+            </h2>
+          </div>
+
+          <div className="grid gap-5 sm:grid-cols-2 lg:grid-cols-4">
+            {[
+              {
+                icon: Footprints,
+                title: isDe ? '1. Bewegung' : '1. Movement',
+                desc: isDe
+                  ? 'Automatische Schritte über Apple Health & Google Health Connect + Laufclubs.'
+                  : 'Automatic daily steps via Apple Health & Google Health Connect + running clubs.',
+              },
+              {
+                icon: Apple,
+                title: isDe ? '2. Ernährung' : '2. Nutrition',
+                desc: isDe
+                  ? 'Einfache Frische-Check-ins für Obst, Vollkorn & Wasser. Ohne Kalorienzählen.'
+                  : 'Simple fresh-food check-ins for fruit, whole grains & hydration. No calorie counting.',
+              },
+              {
+                icon: Moon,
+                title: isDe ? '3. Schlaf' : '3. Sleep',
+                desc: isDe
+                  ? 'Regelmäßige Schlafenszeiten & Erholung im Blick behalten und belohnen.'
+                  : 'Track nightly rest targets and build healthier sleep consistency.',
+              },
+              {
+                icon: Smartphone,
+                title: isDe ? '4. Handyzeit' : '4. Screen Time',
+                desc: isDe
+                  ? 'Digital Detox unter deinem Tageslimit (statt Ø 4 Std./Tag in Deutschland).'
+                  : 'Daily digital-detox goals to beat Germany’s 4h/day smartphone average.',
+              },
+            ].map((item) => {
+              const Icon = item.icon;
+              return (
+                <div key={item.title} className="rounded-3xl bg-[#1D2E23] p-6 space-y-3 border border-[#2B4032]">
+                  <div className="h-10 w-10 rounded-2xl bg-lime text-dark flex items-center justify-center">
+                    <Icon className="h-5 w-5" />
+                  </div>
+                  <h3 className="text-lg font-extrabold text-lime">{item.title}</h3>
+                  <p className="text-sm text-sage leading-relaxed">{item.desc}</p>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      </section>
+
+      {/* Rewards & Community */}
+      <section className="mx-auto max-w-6xl px-6 py-16 grid gap-6 md:grid-cols-3">
+        <div className="rounded-3xl bg-surface border border-border p-6 space-y-3">
+          <Gift className="h-7 w-7 text-dark" />
+          <h3 className="text-xl font-black">
+            {isDe ? 'Rabatte auf Frisches' : 'Fresh Food & Drugstore Deals'}
+          </h3>
+          <p className="text-sm text-muted">
+            {isDe
+              ? 'Tausche Punkte per QR-Code an der Kasse gegen 15–20% Rabatt auf Obst, Gemüse & Drogerie.'
+              : 'Redeem points for scannable QR vouchers at supermarkets, fresh delivery services, and drugstores.'}
+          </p>
+        </div>
+
+        <div className="rounded-3xl bg-surface border border-border p-6 space-y-3">
+          <Users className="h-7 w-7 text-dark" />
+          <h3 className="text-xl font-black">
+            {isDe ? 'Running Clubs & Battles' : 'Running Clubs & Battles'}
+          </h3>
+          <p className="text-sm text-muted">
+            {isDe
+              ? 'Gründe oder tritt einem Uni-/Schul-Laufclub bei und gewinne wöchentliche Stadt-Battles.'
+              : 'Join local university or school running clubs, RSVP to joint runs, and win weekly club battles.'}
+          </p>
+        </div>
+
+        <div className="rounded-3xl bg-surface border border-border p-6 space-y-3">
+          <HeartHandshake className="h-7 w-7 text-dark" />
+          <h3 className="text-xl font-black">
+            {isDe ? 'Spenden für den guten Zweck' : 'Charitable Donations'}
+          </h3>
+          <p className="text-sm text-muted">
+            {isDe
+              ? 'Du entscheidest: eigene Gutscheine einlösen oder gesammelte Punkte direkt für soziale Projekte spenden.'
+              : 'Your points, your choice: claim personal discounts or donate directly to youth food banks & urban trees.'}
+          </p>
+        </div>
+      </section>
+
+      {/* Live EU-GDPR 16+ Waitlist Form */}
+      <section id="waitlist" className="mx-auto max-w-3xl px-6 pb-20">
+        <div className="rounded-[32px] bg-dark text-canvas p-8 sm:p-10 space-y-6">
+          <div className="space-y-2">
+            <span className="rounded-full bg-lime px-3 py-1 text-xs font-extrabold text-dark">
+              {isDe ? 'Early Access +150 Punkte' : 'Early Access +150 Points'}
+            </span>
+            <h2 className="text-3xl font-black">
+              {isDe
+                ? 'Sei dabei, wenn getit! in deiner Stadt startet.'
+                : 'Be first when getit! launches in your city.'}
+            </h2>
+            <p className="text-sm text-sage">
+              {isDe
+                ? 'Kostenlos ab 16 Jahren. Jederzeit abmeldbar. Alle Daten bleiben in der EU.'
+                : 'Free for 16+. Unsubscribe anytime. All data stays strictly inside the EU.'}
+            </p>
+          </div>
+
+          <form onSubmit={handleJoinWaitlist} className="space-y-4">
+            <div className="grid gap-3 sm:grid-cols-3">
+              <input
+                required
+                type="email"
+                value={email}
+                onChange={(e) => setEmail(e.target.value)}
+                placeholder="name@uni-muenchen.de"
+                className="sm:col-span-2 rounded-2xl bg-[#1D2E23] border border-[#2B4032] px-4 py-3 text-sm text-canvas placeholder:text-sage outline-none focus:border-lime"
+              />
+              <select
+                value={city}
+                onChange={(e) => setCity(e.target.value)}
+                className="rounded-2xl bg-[#1D2E23] border border-[#2B4032] px-4 py-3 text-sm text-canvas outline-none focus:border-lime"
+              >
+                {CITIES.map((c) => (
+                  <option key={c} value={c}>
+                    {c}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <label className="flex items-start gap-3 text-xs text-canvas cursor-pointer">
+              <input
+                type="checkbox"
+                checked={age16Plus}
+                onChange={(e) => setAge16Plus(e.target.checked)}
+                className="mt-0.5 accent-lime"
+              />
+              <span>
+                {isDe
+                  ? 'Ich bestätige, dass ich mindestens 16 Jahre alt bin (DSGVO Art. 8).'
+                  : 'I confirm that I am at least 16 years old (EU GDPR Art. 8).'}
+              </span>
+            </label>
+
+            <label className="flex items-start gap-3 text-xs text-sage cursor-pointer">
+              <input
+                type="checkbox"
+                checked={gdprConsent}
+                onChange={(e) => setGdprConsent(e.target.checked)}
+                className="mt-0.5 accent-lime"
+              />
+              <span>
+                {isDe
+                  ? 'Ich stimme der Speicherung meiner E-Mail in der EU (Supabase eu-west-1) für den Beta-Start zu. Abmeldung jederzeit möglich.'
+                  : 'I consent to storing my email in the EU (Supabase eu-west-1) for beta launch updates. Unsubscribe anytime.'}
+              </span>
+            </label>
+
+            {error && (
+              <div className="rounded-2xl bg-red-950/60 border border-red-400/40 p-3 text-xs font-bold text-red-200">
+                {error}
+              </div>
+            )}
+
+            {submitted === 'new' && (
+              <div className="rounded-2xl bg-lime p-4 text-sm font-extrabold text-dark">
+                {isDe
+                  ? 'Du stehst auf der Warteliste! Deine +150 Startpunkte sind für den Beta-Launch reserviert.'
+                  : 'You’re on the waitlist! Your +150 welcome points are reserved for beta launch.'}
+              </div>
+            )}
+
+            {submitted === 'already' && (
+              <div className="rounded-2xl bg-[#1D2E23] border border-lime p-4 text-sm font-bold text-lime">
+                {isDe
+                  ? 'Diese E-Mail steht bereits auf unserer Warteliste — wir melden uns zum Start!'
+                  : 'You’re already registered on our waitlist — we’ll email you at launch!'}
+              </div>
+            )}
+
+            <button
+              type="submit"
+              disabled={busy}
+              className="w-full rounded-full bg-lime py-3.5 text-sm font-black text-dark hover:brightness-95 disabled:opacity-50"
+            >
+              {busy ? '...' : isDe ? 'Auf die Warteliste' : 'Join the Waitlist'}
+            </button>
+          </form>
+        </div>
+      </section>
+
+      {/* Footer */}
+      <footer className="border-t border-border bg-surface">
+        <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-4 px-6 py-8 text-xs text-muted">
+          <div className="flex items-center gap-2">
+            <span className="font-black text-dark">getit!</span>
+            <span>• Get your life together. And get rewarded.</span>
+          </div>
+          <div className="flex gap-5 font-bold">
+            <button onClick={() => setLegalModal('impressum')} className="hover:text-dark">
+              Impressum
+            </button>
+            <button onClick={() => setLegalModal('privacy')} className="hover:text-dark">
+              {isDe ? 'Datenschutz (DSGVO)' : 'Privacy (EU GDPR)'}
+            </button>
+            <button onClick={() => setLegalModal('terms')} className="hover:text-dark">
+              {isDe ? 'Nutzungsbedingungen' : 'Terms'}
+            </button>
+          </div>
+        </div>
+      </footer>
+
+      {/* Legal Modal */}
+      {legalModal && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4">
+          <div className="w-full max-w-lg rounded-3xl bg-surface p-6 space-y-4">
+            <div className="flex items-center justify-between">
+              <h3 className="text-lg font-black">
+                {legalModal === 'impressum'
+                  ? 'Impressum'
+                  : legalModal === 'privacy'
+                    ? isDe
+                      ? 'Datenschutzerklärung (DSGVO)'
+                      : 'Privacy Policy (EU GDPR)'
+                    : isDe
+                      ? 'Nutzungsbedingungen'
+                      : 'Terms of Use'}
+              </h3>
+              <button
+                onClick={() => setLegalModal(null)}
+                className="rounded-full bg-canvas p-2 text-dark"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+            <p className="text-sm text-muted leading-relaxed">
+              {legalModal === 'impressum'
+                ? 'getit! UG (haftungsbeschränkt) i.G., München, Deutschland. Kontakt: hello@getit.de • Datenschutzbeauftragter (DSB): privacy@getit.de.'
+                : legalModal === 'privacy'
+                  ? 'Alle Daten werden DSGVO-konform ausschließlich auf EU-Servern (Supabase EU West, eu-west-1) gespeichert. Gemäß Art. 8 DSGVO beträgt das Mindestalter 16 Jahre. Du hast jederzeit das Recht auf Auskunft, Export (Art. 20 DSGVO) und Löschung (Art. 17 DSGVO).'
+                  : 'Die Nutzung der getit! Basis-App sowie die Eintragung auf die Warteliste sind kostenlos. Gesammelte Punkte können im Marktplatz gegen teilnehmende Partner-Gutscheine oder Spenden eingelöst werden.'}
+            </p>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
