@@ -251,6 +251,8 @@ export type Database = {
           age_verified_16_plus: boolean
           club_id: string | null
           created_at: string
+          daily_reminder_enabled: boolean
+          daily_reminder_time: string
           date_of_birth: string
           display_name: string
           email: string
@@ -275,6 +277,8 @@ export type Database = {
           age_verified_16_plus?: boolean
           club_id?: string | null
           created_at?: string
+          daily_reminder_enabled?: boolean
+          daily_reminder_time?: string
           date_of_birth: string
           display_name: string
           email: string
@@ -298,6 +302,8 @@ export type Database = {
           age_verified_16_plus?: boolean
           club_id?: string | null
           created_at?: string
+          daily_reminder_enabled?: boolean
+          daily_reminder_time?: string
           date_of_birth?: string
           display_name?: string
           email?: string
@@ -530,6 +536,40 @@ export type Database = {
           },
         ]
       }
+      waitlist_signups: {
+        Row: {
+          age_16_plus_confirmed: boolean
+          city: string
+          created_at: string
+          email: string
+          gdpr_consent_accepted: boolean
+          gdpr_consent_at: string
+          id: string
+          referral_source: string
+        }
+        ComputedFields: never
+        Insert: {
+          age_16_plus_confirmed: boolean
+          city: string
+          created_at?: string
+          email: string
+          gdpr_consent_accepted: boolean
+          gdpr_consent_at?: string
+          id?: string
+          referral_source?: string
+        }
+        Update: {
+          age_16_plus_confirmed?: boolean
+          city?: string
+          created_at?: string
+          email?: string
+          gdpr_consent_accepted?: boolean
+          gdpr_consent_at?: string
+          id?: string
+          referral_source?: string
+        }
+        Relationships: []
+      }
       weekly_battles: {
         Row: {
           club_a_id: string
@@ -598,6 +638,8 @@ export type Database = {
           age_verified_16_plus: boolean
           club_id: string | null
           created_at: string
+          daily_reminder_enabled: boolean
+          daily_reminder_time: string
           date_of_birth: string
           display_name: string
           email: string
@@ -635,6 +677,7 @@ export type Database = {
       export_gdpr_data: { Args: Record<PropertyKey, never>; Returns: Json }
       get_community_impact: { Args: Record<PropertyKey, never>; Returns: Json }
       get_today_habits: { Args: Record<PropertyKey, never>; Returns: Json }
+      get_waitlist_count: { Args: Record<PropertyKey, never>; Returns: number }
       join_running_club: {
         Args: { p_club_id: string }
         Returns: {
@@ -642,6 +685,8 @@ export type Database = {
           age_verified_16_plus: boolean
           club_id: string | null
           created_at: string
+          daily_reminder_enabled: boolean
+          daily_reminder_time: string
           date_of_birth: string
           display_name: string
           email: string
@@ -708,6 +753,10 @@ export type Database = {
         Returns: Json
       }
       partner_get_dashboard: { Args: Record<PropertyKey, never>; Returns: Json }
+      partner_get_redemption_history: {
+        Args: Record<PropertyKey, never>
+        Returns: Json
+      }
       partner_redeem_voucher: { Args: { p_code: string }; Returns: Json }
       partner_register_business: {
         Args: { p_category: string; p_commission?: number; p_name: string }
@@ -739,6 +788,8 @@ export type Database = {
           age_verified_16_plus: boolean
           club_id: string | null
           created_at: string
+          daily_reminder_enabled: boolean
+          daily_reminder_time: string
           date_of_birth: string
           display_name: string
           email: string
@@ -781,6 +832,8 @@ export type Database = {
           age_verified_16_plus: boolean
           club_id: string | null
           created_at: string
+          daily_reminder_enabled: boolean
+          daily_reminder_time: string
           date_of_birth: string
           display_name: string
           email: string
@@ -813,6 +866,8 @@ export type Database = {
           age_verified_16_plus: boolean
           club_id: string | null
           created_at: string
+          daily_reminder_enabled: boolean
+          daily_reminder_time: string
           date_of_birth: string
           display_name: string
           email: string

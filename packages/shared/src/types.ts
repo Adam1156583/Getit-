@@ -63,6 +63,8 @@ export interface UserProfile {
   lastCompletedDate: string | null;
   pointsBalance: number;
   clubId: string | null;
+  dailyReminderEnabled?: boolean;
+  dailyReminderTime?: string;
   createdAt: string;
 }
 
