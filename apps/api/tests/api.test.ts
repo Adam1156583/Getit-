@@ -126,4 +126,73 @@ describe('getit! API integration tests', () => {
       expect(meAfter.status).toBe(401);
     });
   });
+
+  describe('Milestone 3: Points Ledger, Streaks, Freemium & Running Clubs', () => {
+    it('returns points ledger, handles streak freezes & premium subscription, and updates club battle scores on step sync', async () => {
+      const login = await request(app)
+        .post('/api/auth/login')
+        .send({ email: 'laura@getit.de', password: 'getit2026' });
+      const token = login.body.token as string;
+
+      const ledgerRes = await request(app)
+        .get('/api/points/ledger')
+        .set('Authorization', `Bearer ${token}`);
+      expect(ledgerRes.status).toBe(200);
+      expect(ledgerRes.body.entries.length).toBeGreaterThanOrEqual(5);
+
+      // Use streak freeze (Laura starts with 1 on free tier)
+      const freeze1 = await request(app)
+        .post('/api/points/streak-freeze')
+        .set('Authorization', `Bearer ${token}`);
+      expect(freeze1.status).toBe(200);
+      expect(freeze1.body.user.streakFreezesRemaining).toBe(0);
+
+      // Second freeze should fail
+      const freeze2 = await request(app)
+        .post('/api/points/streak-freeze')
+        .set('Authorization', `Bearer ${token}`);
+      expect(freeze2.status).toBe(400);
+      expect(freeze2.body.error).toBe('NO_STREAK_FREEZES');
+
+      // Upgrade to Premium Monthly (€2.99/mo) -> adFree = true and 3 freezes
+      const subRes = await request(app)
+        .put('/api/points/subscription')
+        .set('Authorization', `Bearer ${token}`)
+        .send({ tier: 'premium_monthly' });
+      expect(subRes.status).toBe(200);
+      expect(subRes.body.user.adFree).toBe(true);
+      expect(subRes.body.user.streakFreezesRemaining).toBe(3);
+
+      // Join TUM club & check battle baseline
+      const joinRes = await request(app)
+        .post('/api/clubs/club-tum/join')
+        .set('Authorization', `Bearer ${token}`);
+      expect(joinRes.status).toBe(200);
+      expect(joinRes.body.user.clubId).toBe('club-tum');
+
+      const battlesBefore = await request(app)
+        .get('/api/clubs/battles')
+        .set('Authorization', `Bearer ${token}`);
+      const tumScoreBefore = battlesBefore.body.battles[0].clubBScore as number;
+
+      // Sync +3000 steps -> boosts TUM weekly battle score
+      const syncRes = await request(app)
+        .post('/api/habits/sync')
+        .set('Authorization', `Bearer ${token}`)
+        .send({ pillar: 'movement', value: 3000, mode: 'increment', source: 'mock_healthkit' });
+      expect(syncRes.status).toBe(200);
+
+      const battlesAfter = await request(app)
+        .get('/api/clubs/battles')
+        .set('Authorization', `Bearer ${token}`);
+      expect(battlesAfter.body.battles[0].clubBScore).toBe(tumScoreBefore + 3000);
+
+      // Toggle event RSVP
+      const rsvpRes = await request(app)
+        .post('/api/clubs/events/evt-1/rsvp')
+        .set('Authorization', `Bearer ${token}`);
+      expect(rsvpRes.status).toBe(200);
+      expect(rsvpRes.body.event.userRsvped).toBe(true);
+    });
+  });
 });

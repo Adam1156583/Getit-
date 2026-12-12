@@ -1,16 +1,275 @@
-import React from 'react';
-import { Text, View } from 'react-native';
+import React, { useCallback, useEffect, useState } from 'react';
+import { Pressable, RefreshControl, ScrollView, Text, TextInput, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import { Redirect } from 'expo-router';
+import { Ionicons } from '@expo/vector-icons';
+import { ClubEvent, RunningClub, WeeklyBattle } from '@getit/shared';
+import { Button } from '../../src/components/Button';
+import { Card } from '../../src/components/Card';
+import { LimeBadge } from '../../src/components/LimeBadge';
+import { useAuth } from '../../src/context/AuthContext';
 import { useLanguage } from '../../src/context/LanguageContext';
+import { api } from '../../src/services/api';
 import { COLORS } from '../../src/theme/tokens';
 
-export default function ClubsPlaceholder() {
+export default function ClubsScreen() {
+  const { token, user, setUser } = useAuth();
   const { t } = useLanguage();
+
+  const [clubs, setClubs] = useState<RunningClub[]>([]);
+  const [events, setEvents] = useState<ClubEvent[]>([]);
+  const [battles, setBattles] = useState<WeeklyBattle[]>([]);
+  const [refreshing, setRefreshing] = useState(false);
+  const [showCreate, setShowCreate] = useState(false);
+  const [clubName, setClubName] = useState('');
+  const [city, setCity] = useState('Munich');
+  const [institution, setInstitution] = useState('');
+  const [description, setDescription] = useState('');
+  const [busy, setBusy] = useState(false);
+
+  const loadData = useCallback(async () => {
+    if (!token) return;
+    const [clubsRes, battlesRes] = await Promise.all([
+      api.getClubs(token),
+      api.getBattles(token),
+    ]);
+    setClubs(clubsRes.clubs);
+    setEvents(clubsRes.events);
+    setBattles(battlesRes.battles);
+  }, [token]);
+
+  useEffect(() => {
+    loadData().catch(() => {});
+  }, [loadData]);
+
+  if (!user || !token) {
+    return <Redirect href="/(auth)/welcome" />;
+  }
+
+  const handleRefresh = async () => {
+    setRefreshing(true);
+    try {
+      await loadData();
+    } finally {
+      setRefreshing(false);
+    }
+  };
+
+  const handleJoin = async (clubId: string) => {
+    setBusy(true);
+    try {
+      const res = await api.joinClub(token, clubId);
+      setUser(res.user);
+      setClubs(res.clubs);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleRsvp = async (eventId: string) => {
+    setBusy(true);
+    try {
+      const res = await api.toggleEventRsvp(token, eventId);
+      setEvents((prev) => prev.map((e) => (e.id === eventId ? res.event : e)));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleCreateClub = async () => {
+    if (!clubName.trim() || !institution.trim() || !description.trim()) return;
+    setBusy(true);
+    try {
+      const res = await api.createClub(token, {
+        name: clubName.trim(),
+        city: city.trim() || 'Germany',
+        institution: institution.trim(),
+        description: description.trim(),
+      });
+      setUser(res.user);
+      setShowCreate(false);
+      setClubName('');
+      setInstitution('');
+      setDescription('');
+      await loadData();
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const activeBattle = battles[0];
+  const totalBattleScore = activeBattle
+    ? Math.max(1, activeBattle.clubAScore + activeBattle.clubBScore)
+    : 1;
+  const clubAPct = activeBattle
+    ? Math.round((activeBattle.clubAScore / totalBattleScore) * 100)
+    : 50;
+
   return (
-    <SafeAreaView style={{ flex: 1, backgroundColor: COLORS.canvas, padding: 20 }}>
-      <View>
-        <Text style={{ fontSize: 22, fontWeight: '800', color: COLORS.dark }}>{t('tabClubs')}</Text>
-      </View>
+    <SafeAreaView style={{ flex: 1, backgroundColor: COLORS.canvas }}>
+      <ScrollView
+        contentContainerStyle={{ padding: 20, gap: 16, maxWidth: 640, alignSelf: 'center', width: '100%' }}
+        refreshControl={<RefreshControl refreshing={refreshing} onRefresh={handleRefresh} />}
+      >
+        <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
+          <Text style={{ fontSize: 24, fontWeight: '900', color: COLORS.dark }}>{t('tabClubs')}</Text>
+          <Pressable
+            onPress={() => setShowCreate((v) => !v)}
+            style={{ backgroundColor: COLORS.dark, paddingHorizontal: 12, paddingVertical: 8, borderRadius: 999 }}
+          >
+            <Text style={{ color: COLORS.lime, fontWeight: '700', fontSize: 12 }}>
+              + {t('createClub')}
+            </Text>
+          </Pressable>
+        </View>
+
+        {showCreate && (
+          <Card style={{ gap: 10 }}>
+            <Text style={{ fontSize: 16, fontWeight: '800', color: COLORS.dark }}>{t('createClub')}</Text>
+            <TextInput value={clubName} onChangeText={setClubName} placeholder="Club Name (e.g. Heidelberg Pacers)" style={inputStyle} />
+            <TextInput value={city} onChangeText={setCity} placeholder="City (e.g. Heidelberg)" style={inputStyle} />
+            <TextInput value={institution} onChangeText={setInstitution} placeholder="University or School" style={inputStyle} />
+            <TextInput value={description} onChangeText={setDescription} placeholder="Short description of runs" style={inputStyle} />
+            <Button title={t('createClub')} onPress={handleCreateClub} loading={busy} variant="lime" />
+          </Card>
+        )}
+
+        {/* Active Weekly Battle */}
+        {activeBattle && (
+          <Card variant="dark" style={{ gap: 12 }}>
+            <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
+              <LimeBadge label={t('weeklyBattle')} />
+              <Text style={{ color: COLORS.lime, fontWeight: '800', fontSize: 12 }}>
+                +{activeBattle.rewardPoints} pts pool
+              </Text>
+            </View>
+            <Text style={{ color: COLORS.textOnDark, fontSize: 18, fontWeight: '800' }}>
+              {activeBattle.weekLabel}
+            </Text>
+
+            <View style={{ flexDirection: 'row', justifyContent: 'space-between' }}>
+              <View>
+                <Text style={{ color: COLORS.lime, fontWeight: '800', fontSize: 14 }}>
+                  {activeBattle.clubAName}
+                </Text>
+                <Text style={{ color: COLORS.textOnDark, fontSize: 12 }}>
+                  {activeBattle.clubAScore.toLocaleString()} steps
+                </Text>
+              </View>
+              <View style={{ alignItems: 'flex-end' }}>
+                <Text style={{ color: COLORS.textOnDark, fontWeight: '800', fontSize: 14 }}>
+                  {activeBattle.clubBName}
+                </Text>
+                <Text style={{ color: COLORS.sage, fontSize: 12 }}>
+                  {activeBattle.clubBScore.toLocaleString()} steps
+                </Text>
+              </View>
+            </View>
+
+            <View style={{ height: 12, borderRadius: 999, backgroundColor: '#2B4032', overflow: 'hidden', flexDirection: 'row' }}>
+              <View style={{ width: `${clubAPct}%`, backgroundColor: COLORS.lime }} />
+            </View>
+
+            <Text style={{ color: COLORS.sage, fontSize: 11 }}>
+              Syncing steps on Home automatically boosts your club&apos;s live battle score!
+            </Text>
+          </Card>
+        )}
+
+        {/* Leaderboard */}
+        <Text style={{ fontSize: 18, fontWeight: '900', color: COLORS.dark }}>{t('clubLeaderboard')}</Text>
+        {clubs.map((club, idx) => {
+          const isMember = user.clubId === club.id;
+          return (
+            <Card key={club.id} style={{ gap: 8 }}>
+              <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: 10 }}>
+                <View style={{ flex: 1 }}>
+                  <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+                    <LimeBadge label={`#${idx + 1}`} variant={idx === 0 ? 'lime' : 'muted'} />
+                    <Text style={{ fontSize: 16, fontWeight: '800', color: COLORS.dark }}>{club.name}</Text>
+                  </View>
+                  <Text style={{ fontSize: 12, color: COLORS.textSecondary, marginTop: 4 }}>
+                    {club.institution} • {club.city} • {club.memberCount} members
+                  </Text>
+                  <Text style={{ fontSize: 12, color: COLORS.textSecondary, marginTop: 2 }}>
+                    {club.description}
+                  </Text>
+                </View>
+
+                <Pressable
+                  disabled={busy || isMember}
+                  onPress={() => handleJoin(club.id)}
+                  style={{
+                    backgroundColor: isMember ? '#EEF8DC' : COLORS.dark,
+                    borderWidth: isMember ? 1 : 0,
+                    borderColor: COLORS.lime,
+                    paddingHorizontal: 14,
+                    paddingVertical: 8,
+                    borderRadius: 999,
+                  }}
+                >
+                  <Text style={{ color: isMember ? COLORS.dark : COLORS.lime, fontWeight: '800', fontSize: 12 }}>
+                    {isMember ? t('joined') : t('joinClub')}
+                  </Text>
+                </Pressable>
+              </View>
+
+              <View style={{ flexDirection: 'row', gap: 14, marginTop: 4 }}>
+                <Text style={{ fontSize: 12, fontWeight: '700', color: COLORS.dark }}>
+                  <Ionicons name="footsteps" size={13} /> {club.weeklySteps.toLocaleString()} steps/wk
+                </Text>
+                <Text style={{ fontSize: 12, fontWeight: '700', color: COLORS.sage }}>
+                  {club.weeklyPoints.toLocaleString()} club pts
+                </Text>
+              </View>
+            </Card>
+          );
+        })}
+
+        {/* Upcoming Joint Runs */}
+        <Text style={{ fontSize: 18, fontWeight: '900', color: COLORS.dark }}>{t('upcomingRuns')}</Text>
+        {events.map((evt) => (
+          <Card key={evt.id} style={{ gap: 8 }}>
+            <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-start', gap: 10 }}>
+              <View style={{ flex: 1 }}>
+                <Text style={{ fontSize: 15, fontWeight: '800', color: COLORS.dark }}>{evt.title}</Text>
+                <Text style={{ fontSize: 12, color: COLORS.textSecondary, marginTop: 2 }}>
+                  {evt.clubName} • {evt.location}
+                </Text>
+                <Text style={{ fontSize: 11, color: COLORS.sage, marginTop: 2 }}>
+                  {new Date(evt.dateTime).toLocaleDateString()} • {evt.rsvpCount} going
+                  {evt.sponsorName ? ` • Sponsored by ${evt.sponsorName}` : ''}
+                </Text>
+              </View>
+              <Pressable
+                disabled={busy}
+                onPress={() => handleRsvp(evt.id)}
+                style={{
+                  backgroundColor: evt.userRsvped ? COLORS.lime : '#F0F3EC',
+                  paddingHorizontal: 14,
+                  paddingVertical: 8,
+                  borderRadius: 999,
+                }}
+              >
+                <Text style={{ color: COLORS.dark, fontWeight: '800', fontSize: 12 }}>
+                  {evt.userRsvped ? `✓ ${t('rsvped')}` : t('rsvp')}
+                </Text>
+              </Pressable>
+            </View>
+          </Card>
+        ))}
+      </ScrollView>
     </SafeAreaView>
   );
 }
+
+const inputStyle = {
+  backgroundColor: '#F6F7F4',
+  borderWidth: 1,
+  borderColor: '#E5E9E2',
+  borderRadius: 12,
+  paddingHorizontal: 14,
+  paddingVertical: 10,
+  fontSize: 14,
+  color: '#111C15',
+};
