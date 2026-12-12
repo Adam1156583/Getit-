@@ -9,8 +9,15 @@ import {
   extractVoucherCode,
   formatLocalDateKey,
 } from '@getit/shared';
-import { BarChart3, Building2, Camera, CheckCircle2, Download, LogOut, Plus, QrCode, RefreshCw, Sparkles, Store } from 'lucide-react';
+import { BarChart3, Building2, Camera, CheckCircle2, Download, LogOut, Plus, QrCode, RefreshCw, Search, Sparkles, Store } from 'lucide-react';
 import { supabase } from './lib/supabase';
+import {
+  RedemptionHistoryItem,
+  buildLast7DaysSeries,
+  buildRedemptionsCsv,
+  calculateB2bEstimate,
+  filterRedemptionHistory,
+} from './lib/analytics';
 import { AuthGate } from './components/AuthGate';
 import { PartnerOnboarding } from './components/PartnerOnboarding';
 import { QrScannerModal } from './components/QrScannerModal';
@@ -20,16 +27,6 @@ interface PartnerSummary {
   name: string;
   category: string;
   commissionEurPerRedemption: number;
-}
-
-interface RedemptionHistoryItem {
-  id: string;
-  code: string;
-  rewardTitle: string;
-  partnerName: string;
-  discountLabel: string;
-  redeemedAt: string;
-  commissionRecordedEur: number;
 }
 
 interface DashboardPayload {
@@ -86,33 +83,19 @@ export default function App() {
   const [recoveryMsg, setRecoveryMsg] = useState<string | null>(null);
   const [recoveryError, setRecoveryError] = useState<string | null>(null);
 
-  // B2B License ROI Estimator state
+  // B2B License ROI Estimator & Ledger filter state
   const [b2bPlan, setB2bPlan] = useState<'school' | 'employer'>('school');
   const [b2bSeats, setB2bSeats] = useState(250);
+  const [ledgerSearch, setLedgerSearch] = useState('');
 
   const isDe = lang === 'de';
 
-  const last7Days = useMemo(() => {
-    const days: Array<{ iso: string; label: string; count: number; eur: number }> = [];
-    for (let i = 6; i >= 0; i--) {
-      const d = new Date();
-      d.setDate(d.getDate() - i);
-      const iso = formatLocalDateKey(d);
-      days.push({ iso, label: iso.slice(5), count: 0, eur: 0 });
-    }
-    const byIso = new Map(days.map((d) => [d.iso, d]));
-    for (const item of history) {
-      if (!item.redeemedAt) continue;
-      const redeemedDate = new Date(item.redeemedAt);
-      if (Number.isNaN(redeemedDate.getTime())) continue;
-      const day = byIso.get(formatLocalDateKey(redeemedDate));
-      if (day) {
-        day.count += 1;
-        day.eur += Number(item.commissionRecordedEur ?? 0);
-      }
-    }
-    return days;
-  }, [history]);
+  const last7Days = useMemo(() => buildLast7DaysSeries(history), [history]);
+  const filteredHistory = useMemo(
+    () => filterRedemptionHistory(history, ledgerSearch),
+    [history, ledgerSearch]
+  );
+  const b2bEstimate = useMemo(() => calculateB2bEstimate(b2bPlan, b2bSeats), [b2bPlan, b2bSeats]);
 
   const maxDailyCount = Math.max(1, ...last7Days.map((d) => d.count));
 
@@ -381,6 +364,28 @@ export default function App() {
     }
   };
 
+  const handleRestockOffer = async (offer: Reward, delta: number) => {
+    setBusy(true);
+    setErrorMsg(null);
+    try {
+      const { error } = await supabase.rpc('partner_update_offer', {
+        p_reward_id: offer.id,
+        p_stock_delta: delta,
+      });
+      if (error) throw error;
+      setStatusMsg(
+        isDe
+          ? `+${delta} Bestand für "${offer.title}" hinzugefügt!`
+          : `Added +${delta} stock to "${offer.title}"!`
+      );
+      await loadDashboard();
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Failed to restock offer');
+    } finally {
+      setBusy(false);
+    }
+  };
+
   const handleCreateChallenge = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!selectedPartnerId || !chalTitle.trim() || !chalGoal.trim()) return;
@@ -408,16 +413,7 @@ export default function App() {
   };
 
   const handleExportCsv = () => {
-    const header = ['Code', 'Offer', 'Partner', 'Discount', 'Redeemed At', 'Commission (EUR)'];
-    const rows = history.map((item) => [
-      item.code,
-      `"${item.rewardTitle.replace(/"/g, '""')}"`,
-      `"${item.partnerName.replace(/"/g, '""')}"`,
-      `"${item.discountLabel.replace(/"/g, '""')}"`,
-      item.redeemedAt ?? '',
-      Number(item.commissionRecordedEur).toFixed(2),
-    ]);
-    const csv = '\uFEFF' + [header.join(','), ...rows.map((r) => r.join(','))].join('\n');
+    const csv = buildRedemptionsCsv(filteredHistory);
     const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
     const url = URL.createObjectURL(blob);
     const link = document.createElement('a');
@@ -701,19 +697,36 @@ export default function App() {
                         {offer.discountLabel}
                       </span>
                     </div>
-                    <p className="text-xs text-muted">
-                      {offer.pointsCost} pts • Stock: {offer.stockRemaining}
+                    <p className="text-xs text-muted flex items-center gap-2 flex-wrap">
+                      <span>
+                        {offer.pointsCost} pts • {isDe ? 'Bestand' : 'Stock'}: {offer.stockRemaining}
+                      </span>
+                      {offer.stockRemaining < 15 && (
+                        <span className="rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-extrabold text-amber-800">
+                          {isDe ? 'Niedriger Bestand' : 'Low Stock'}
+                        </span>
+                      )}
                     </p>
                   </div>
-                  <button
-                    disabled={busy}
-                    onClick={() => handleToggleOffer(offer)}
-                    className={`rounded-full px-3 py-1 text-xs font-bold ${
-                      offer.active ? 'bg-lime text-dark' : 'bg-border text-muted'
-                    }`}
-                  >
-                    {offer.active ? (isDe ? 'Aktiv' : 'Active') : isDe ? 'Pausiert' : 'Paused'}
-                  </button>
+                  <div className="flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      disabled={busy}
+                      onClick={() => handleRestockOffer(offer, 50)}
+                      className="rounded-full border border-border bg-surface px-2.5 py-1 text-xs font-bold text-dark hover:border-dark"
+                    >
+                      +50 {isDe ? 'Bestand' : 'Stock'}
+                    </button>
+                    <button
+                      disabled={busy}
+                      onClick={() => handleToggleOffer(offer)}
+                      className={`rounded-full px-3 py-1 text-xs font-bold ${
+                        offer.active ? 'bg-lime text-dark' : 'bg-border text-muted'
+                      }`}
+                    >
+                      {offer.active ? (isDe ? 'Aktiv' : 'Active') : isDe ? 'Pausiert' : 'Paused'}
+                    </button>
+                  </div>
                 </div>
               ))}
             </div>
@@ -872,7 +885,7 @@ export default function App() {
                   {isDe ? 'Monatlich' : 'Monthly'}
                 </p>
                 <p className="text-lg font-black text-lime">
-                  €{(b2bSeats * (b2bPlan === 'school' ? 1 : 2)).toLocaleString()}
+                  €{b2bEstimate.monthlyEur.toLocaleString()}
                 </p>
               </div>
               <div>
@@ -880,7 +893,7 @@ export default function App() {
                   {isDe ? 'Jährlich' : 'Annual'}
                 </p>
                 <p className="text-lg font-black text-canvas">
-                  €{(b2bSeats * (b2bPlan === 'school' ? 12 : 24)).toLocaleString()}
+                  €{b2bEstimate.annualEur.toLocaleString()}
                 </p>
               </div>
               <div>
@@ -888,7 +901,7 @@ export default function App() {
                   {isDe ? 'Gewohnheiten/Mon.' : 'Est. Habits/mo'}
                 </p>
                 <p className="text-lg font-black text-lime">
-                  {(b2bSeats * 18).toLocaleString()}
+                  {b2bEstimate.estimatedHabitsPerMonth.toLocaleString()}
                 </p>
               </div>
             </div>
@@ -908,21 +921,36 @@ export default function App() {
                   : 'Live synced via Supabase Realtime • Ready for accounting export'}
               </p>
             </div>
-            <button
-              onClick={handleExportCsv}
-              disabled={history.length === 0}
-              className="inline-flex items-center gap-2 rounded-full bg-dark px-4 py-2 text-xs font-extrabold text-lime disabled:opacity-40"
-            >
-              <Download className="h-3.5 w-3.5" />
-              {isDe ? 'CSV exportieren' : 'Export CSV'} ({history.length})
-            </button>
+            <div className="flex items-center gap-2 flex-wrap">
+              <div className="relative">
+                <Search className="h-3.5 w-3.5 text-muted absolute left-3 top-1/2 -translate-y-1/2" />
+                <input
+                  value={ledgerSearch}
+                  onChange={(e) => setLedgerSearch(e.target.value)}
+                  placeholder={isDe ? 'Code, Angebot, Partner...' : 'Search code, offer, partner...'}
+                  className="rounded-full border border-border bg-canvas pl-8 pr-3.5 py-1.5 text-xs outline-none focus:border-dark"
+                />
+              </div>
+              <button
+                onClick={handleExportCsv}
+                disabled={filteredHistory.length === 0}
+                className="inline-flex items-center gap-2 rounded-full bg-dark px-4 py-2 text-xs font-extrabold text-lime disabled:opacity-40"
+              >
+                <Download className="h-3.5 w-3.5" />
+                {isDe ? 'CSV exportieren' : 'Export CSV'} ({filteredHistory.length})
+              </button>
+            </div>
           </div>
 
-          {history.length === 0 ? (
+          {filteredHistory.length === 0 ? (
             <p className="text-xs text-muted">
-              {isDe
-                ? 'Noch keine eingelösten Gutscheine für dein Unternehmen erfasst. Prüfe oben einen Code, um deine erste Provision zu verbuchen.'
-                : 'No redeemed vouchers recorded yet for your organization. Validate a code above to record your first commission.'}
+              {history.length === 0
+                ? isDe
+                  ? 'Noch keine eingelösten Gutscheine für dein Unternehmen erfasst. Prüfe oben einen Code, um deine erste Provision zu verbuchen.'
+                  : 'No redeemed vouchers recorded yet for your organization. Validate a code above to record your first commission.'
+                : isDe
+                  ? 'Keine Einlösungen entsprechen deiner Suche.'
+                  : 'No redemptions match your current search filter.'}
             </p>
           ) : (
             <div className="overflow-x-auto">
@@ -930,14 +958,14 @@ export default function App() {
                 <thead>
                   <tr className="border-b border-border text-muted uppercase">
                     <th className="py-2 pr-4">Code</th>
-                    <th className="py-2 pr-4">Offer</th>
+                    <th className="py-2 pr-4">{isDe ? 'Angebot' : 'Offer'}</th>
                     <th className="py-2 pr-4">Partner</th>
-                    <th className="py-2 pr-4">Redeemed</th>
-                    <th className="py-2 text-right">Commission</th>
+                    <th className="py-2 pr-4">{isDe ? 'Eingelöst' : 'Redeemed'}</th>
+                    <th className="py-2 text-right">{isDe ? 'Provision' : 'Commission'}</th>
                   </tr>
                 </thead>
                 <tbody>
-                  {history.map((h) => (
+                  {filteredHistory.map((h) => (
                     <tr key={h.id} className="border-b border-border/60">
                       <td className="py-2.5 pr-4 font-mono font-bold text-dark">{h.code}</td>
                       <td className="py-2.5 pr-4 font-semibold">{h.rewardTitle}</td>

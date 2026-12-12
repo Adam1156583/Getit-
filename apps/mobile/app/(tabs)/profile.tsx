@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { Platform, Pressable, ScrollView, Switch, Text, View } from 'react-native';
+import { Platform, Pressable, ScrollView, Switch, Text, TextInput, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Redirect, useFocusEffect, useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
@@ -12,6 +12,8 @@ import {
   PointsLedgerEntry,
   SubscriptionTier,
   TIER_CONFIG,
+  isValidReferralCode,
+  normalizeReferralCode,
 } from '@getit/shared';
 import { Button } from '../../src/components/Button';
 import { Card } from '../../src/components/Card';
@@ -34,6 +36,9 @@ export default function ProfileScreen() {
   const [busy, setBusy] = useState(false);
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [referralCode, setReferralCode] = useState<string | null>(user?.referralCode ?? null);
+  const [referralsCount, setReferralsCount] = useState(0);
+  const [friendCodeInput, setFriendCodeInput] = useState('');
   const [editPillars, setEditPillars] = useState<HabitPillar[]>(user?.selectedPillars ?? ['movement', 'nutrition']);
   const [editTargets, setEditTargets] = useState<PillarTargets>(
     user?.pillarTargets ?? { movement: 8000, nutrition: 3, sleep: 7.5, screen_time: 180 }
@@ -48,8 +53,15 @@ export default function ProfileScreen() {
 
   const loadLedger = useCallback(async () => {
     if (!user?.id) return;
-    const res = await api.getLedger(user.id);
+    const [res, refStats] = await Promise.all([
+      api.getLedger(user.id),
+      api.getReferralStats().catch(() => null),
+    ]);
     setLedger(res.entries);
+    if (refStats) {
+      setReferralCode(refStats.referralCode);
+      setReferralsCount(refStats.referralsCount);
+    }
   }, [user?.id]);
 
   useFocusEffect(
@@ -195,6 +207,48 @@ export default function ProfileScreen() {
     }
   };
 
+  const handleCopyReferralCode = async () => {
+    if (!referralCode || Platform.OS !== 'web' || typeof navigator === 'undefined' || !navigator.clipboard) {
+      return;
+    }
+    try {
+      await navigator.clipboard.writeText(referralCode);
+      setStatusMsg(lang === 'de' ? 'Einladungscode kopiert!' : 'Referral code copied!');
+    } catch {
+      setErrorMsg('Clipboard copy failed');
+    }
+  };
+
+  const handleApplyReferralCode = async () => {
+    const normalized = normalizeReferralCode(friendCodeInput);
+    if (!isValidReferralCode(normalized)) {
+      setErrorMsg(
+        lang === 'de'
+          ? 'Bitte einen gültigen Code im Format GETIT-XXXXXX eingeben.'
+          : 'Please enter a valid code in GETIT-XXXXXX format.'
+      );
+      return;
+    }
+    setBusy(true);
+    setStatusMsg(null);
+    setErrorMsg(null);
+    try {
+      const res = await api.applyReferralCode(normalized);
+      setUser(res.user);
+      setFriendCodeInput('');
+      await loadLedger();
+      setStatusMsg(
+        lang === 'de'
+          ? `+${res.bonusAwarded} Pkt Empfehlungsbonus erhalten (${res.referrerName})!`
+          : `+${res.bonusAwarded} pts referral bonus earned from ${res.referrerName}!`
+      );
+    } catch (e: unknown) {
+      setErrorMsg(e instanceof Error ? e.message : 'Unable to apply referral code');
+    } finally {
+      setBusy(false);
+    }
+  };
+
   const handleLogout = async () => {
     await logout();
     router.replace('/(auth)/welcome');
@@ -289,6 +343,80 @@ export default function ProfileScreen() {
               );
             })}
           </View>
+        </Card>
+
+        {/* Friend Referral Program (+75 pts each) */}
+        <Card style={{ gap: 10 }}>
+          <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
+            <Text style={{ fontSize: 17, fontWeight: '800', color: COLORS.dark }}>
+              {lang === 'de' ? 'Freunde einladen (+75 Pkt)' : 'Invite Friends (+75 pts each)'}
+            </Text>
+            <LimeBadge
+              label={lang === 'de' ? `${referralsCount} eingeladen` : `${referralsCount} invited`}
+              variant="dark"
+            />
+          </View>
+          <Text style={{ fontSize: 12, color: COLORS.textSecondary }}>
+            {lang === 'de'
+              ? 'Teile deinen Code: Du und dein Freund erhalten je +75 Punkte.'
+              : 'Share your personal invite code: both you and your friend earn +75 bonus points.'}
+          </Text>
+          {referralCode && (
+            <View
+              style={{
+                flexDirection: 'row',
+                justifyContent: 'space-between',
+                alignItems: 'center',
+                backgroundColor: '#F6F7F4',
+                borderWidth: 1,
+                borderColor: COLORS.border,
+                borderRadius: 12,
+                paddingHorizontal: 14,
+                paddingVertical: 10,
+              }}
+            >
+              <Text style={{ fontSize: 16, fontWeight: '900', letterSpacing: 1.2, color: COLORS.dark }}>
+                {referralCode}
+              </Text>
+              {Platform.OS === 'web' && (
+                <Pressable
+                  onPress={handleCopyReferralCode}
+                  style={{ backgroundColor: COLORS.dark, paddingHorizontal: 12, paddingVertical: 6, borderRadius: 999 }}
+                >
+                  <Text style={{ color: COLORS.lime, fontWeight: '800', fontSize: 11 }}>
+                    {lang === 'de' ? 'Kopieren' : 'Copy'}
+                  </Text>
+                </Pressable>
+              )}
+            </View>
+          )}
+          {!user.referredBy && (
+            <View style={{ flexDirection: 'row', gap: 8, alignItems: 'center' }}>
+              <TextInput
+                value={friendCodeInput}
+                onChangeText={setFriendCodeInput}
+                placeholder="GETIT-XXXXXX"
+                autoCapitalize="characters"
+                style={{
+                  flex: 1,
+                  backgroundColor: '#F6F7F4',
+                  borderWidth: 1,
+                  borderColor: COLORS.border,
+                  borderRadius: 12,
+                  paddingHorizontal: 12,
+                  paddingVertical: 10,
+                  fontSize: 14,
+                  color: COLORS.dark,
+                }}
+              />
+              <Button
+                title={lang === 'de' ? 'Einlösen' : 'Claim'}
+                onPress={handleApplyReferralCode}
+                loading={busy}
+                variant="lime"
+              />
+            </View>
+          )}
         </Card>
 
         {/* Points Ledger */}

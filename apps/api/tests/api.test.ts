@@ -282,4 +282,167 @@ describe('getit! API integration tests', () => {
       expect(dashRes.body.kpis.commissionRevenueEur).toBe(1.5);
     });
   });
+
+  describe('Milestone 5: Auth Edge Cases, Screen-Time Thresholds, Clubs & Partner Errors', () => {
+    it('rejects registration when EU GDPR consent is not accepted', async () => {
+      const res = await request(app).post('/api/auth/register').send({
+        email: 'noconsent@tum.de',
+        password: 'password123',
+        displayName: 'No Consent',
+        dateOfBirth: '2006-05-10',
+        gdprConsentAccepted: false,
+      });
+      expect(res.status).toBe(400);
+      expect(res.body.error).toBe('GDPR_CONSENT_REQUIRED');
+    });
+
+    it('rejects duplicate email registration with 409 conflict', async () => {
+      const res = await request(app).post('/api/auth/register').send({
+        email: 'laura@getit.de',
+        password: 'password123',
+        displayName: 'Duplicate Laura',
+        dateOfBirth: '2006-05-10',
+        gdprConsentAccepted: true,
+      });
+      expect(res.status).toBe(409);
+      expect(res.body.error).toBe('EMAIL_EXISTS');
+    });
+
+    it('rejects invalid login password and unauthenticated habit requests with 401', async () => {
+      const badLogin = await request(app)
+        .post('/api/auth/login')
+        .send({ email: 'laura@getit.de', password: 'wrong-password' });
+      expect(badLogin.status).toBe(401);
+
+      const unauth = await request(app).get('/api/habits/today');
+      expect(unauth.status).toBe(401);
+    });
+
+    it('enforces screen-time upper cap, sleep check-in, and unselected pillar guard', async () => {
+      const reg = await request(app).post('/api/auth/register').send({
+        email: 'detox@lmu.de',
+        password: 'password123',
+        displayName: 'Detox Tester',
+        dateOfBirth: '2006-09-01',
+        gdprConsentAccepted: true,
+      });
+      const token = reg.body.token as string;
+
+      await request(app)
+        .put('/api/auth/onboarding')
+        .set('Authorization', `Bearer ${token}`)
+        .send({ selectedPillars: ['screen_time', 'sleep'] });
+
+      // Syncing unselected pillar (movement) must fail
+      const inactiveSync = await request(app)
+        .post('/api/habits/sync')
+        .set('Authorization', `Bearer ${token}`)
+        .send({ pillar: 'movement', value: 8500, mode: 'set', source: 'manual' });
+      expect(inactiveSync.status).toBe(400);
+      expect(inactiveSync.body.error).toBe('PILLAR_NOT_ACTIVE');
+
+      // Screen time above 180 min cap must not award points
+      const overCap = await request(app)
+        .post('/api/habits/sync')
+        .set('Authorization', `Bearer ${token}`)
+        .send({ pillar: 'screen_time', value: 210, mode: 'set', source: 'mock_healthkit' });
+      expect(overCap.status).toBe(200);
+      expect(overCap.body.log.completed).toBe(false);
+      expect(overCap.body.pointsEarned).toBe(0);
+
+      // Screen time at/below 180 min awards +45 pts once
+      const underCap = await request(app)
+        .post('/api/habits/sync')
+        .set('Authorization', `Bearer ${token}`)
+        .send({ pillar: 'screen_time', value: 150, mode: 'set', source: 'mock_health_connect' });
+      expect(underCap.status).toBe(200);
+      expect(underCap.body.log.completed).toBe(true);
+      expect(underCap.body.pointsEarned).toBe(45);
+
+      // Completing sleep check-in (7.5 hrs) awards +40 pts
+      const sleepCheckin = await request(app)
+        .post('/api/habits/checkin')
+        .set('Authorization', `Bearer ${token}`)
+        .send({ pillar: 'sleep', value: 7.5 });
+      expect(sleepCheckin.status).toBe(200);
+      expect(sleepCheckin.body.pointsEarned).toBe(40);
+      expect(sleepCheckin.body.user.pointsBalance).toBe(WELCOME_BONUS_POINTS + 85);
+    });
+
+    it('creates a new running club, auto-joins creator, and toggles event RSVP on/off', async () => {
+      const login = await request(app)
+        .post('/api/auth/login')
+        .send({ email: 'laura@getit.de', password: 'getit2026' });
+      const token = login.body.token as string;
+
+      const createClub = await request(app)
+        .post('/api/clubs')
+        .set('Authorization', `Bearer ${token}`)
+        .send({
+          name: 'Heidelberg Neckar Runners',
+          city: 'Heidelberg',
+          institution: 'Uni Heidelberg',
+          description: 'Sunset river 5K run every Wednesday',
+        });
+      expect(createClub.status).toBe(201);
+      expect(createClub.body.user.clubId).toBe(createClub.body.club.id);
+
+      const listRes = await request(app)
+        .get('/api/clubs')
+        .set('Authorization', `Bearer ${token}`);
+      expect(
+        listRes.body.clubs.some((c: { id: string }) => c.id === createClub.body.club.id)
+      ).toBe(true);
+
+      const rsvpOn = await request(app)
+        .post('/api/clubs/events/evt-1/rsvp')
+        .set('Authorization', `Bearer ${token}`);
+      expect(rsvpOn.status).toBe(200);
+      expect(rsvpOn.body.event.userRsvped).toBe(true);
+
+      const rsvpOff = await request(app)
+        .post('/api/clubs/events/evt-1/rsvp')
+        .set('Authorization', `Bearer ${token}`);
+      expect(rsvpOff.status).toBe(200);
+      expect(rsvpOff.body.event.userRsvped).toBe(false);
+    });
+
+    it('creates a sponsored challenge and returns 404 for unknown voucher codes', async () => {
+      const login = await request(app)
+        .post('/api/auth/login')
+        .send({ email: 'laura@getit.de', password: 'getit2026' });
+      const token = login.body.token as string;
+
+      const beforeDash = await request(app)
+        .get('/api/partner/dashboard')
+        .set('Authorization', `Bearer ${token}`);
+      const beforeCount = beforeDash.body.kpis.sponsoredChallengesCount as number;
+
+      const createChal = await request(app)
+        .post('/api/partner/challenges')
+        .set('Authorization', `Bearer ${token}`)
+        .send({
+          partnerId: 'ptr-supermarket',
+          title: 'Campus Hydration Week',
+          pillar: 'nutrition',
+          goalDescription: 'Check off 3 fresh habits daily for 5 days',
+          bonusPoints: 120,
+          budgetEur: 2500,
+        });
+      expect(createChal.status).toBe(201);
+      expect(createChal.body.challenge.bonusPoints).toBe(120);
+
+      const afterDash = await request(app)
+        .get('/api/partner/dashboard')
+        .set('Authorization', `Bearer ${token}`);
+      expect(afterDash.body.kpis.sponsoredChallengesCount).toBe(beforeCount + 1);
+
+      const unknownValidate = await request(app)
+        .post('/api/partner/vouchers/validate')
+        .set('Authorization', `Bearer ${token}`)
+        .send({ code: 'GETIT-DOES-NOT-EXIST' });
+      expect(unknownValidate.status).toBe(404);
+      expect(unknownValidate.body.error).toBe('VOUCHER_NOT_FOUND');
+    });
+  });
 });

@@ -305,6 +305,8 @@ export type Database = {
           onboarding_completed: boolean
           pillar_targets: NonNullable<Json>
           points_balance: number
+          referral_code: string
+          referred_by: string | null
           role: string
           selected_pillars: string[]
           streak_count: number
@@ -331,6 +333,8 @@ export type Database = {
           onboarding_completed?: boolean
           pillar_targets?: NonNullable<Json>
           points_balance?: number
+          referral_code?: string
+          referred_by?: string | null
           role?: string
           selected_pillars?: string[]
           streak_count?: number
@@ -356,6 +360,8 @@ export type Database = {
           onboarding_completed?: boolean
           pillar_targets?: NonNullable<Json>
           points_balance?: number
+          referral_code?: string
+          referred_by?: string | null
           role?: string
           selected_pillars?: string[]
           streak_count?: number
@@ -368,6 +374,13 @@ export type Database = {
             columns: ["club_id"]
             isOneToOne: false
             referencedRelation: "running_clubs"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "profiles_referred_by_fkey"
+            columns: ["referred_by"]
+            isOneToOne: false
+            referencedRelation: "profiles"
             referencedColumns: ["id"]
           },
         ]
@@ -667,6 +680,7 @@ export type Database = {
       [_ in never]: never
     }
     Functions: {
+      apply_referral_code: { Args: { p_code: string }; Returns: Json }
       checkin_habit: {
         Args: { p_checked_items?: string[]; p_pillar: string; p_value?: number }
         Returns: Json
@@ -696,6 +710,8 @@ export type Database = {
           onboarding_completed: boolean
           pillar_targets: NonNullable<Json>
           points_balance: number
+          referral_code: string
+          referred_by: string | null
           role: string
           selected_pillars: string[]
           streak_count: number
@@ -721,8 +737,13 @@ export type Database = {
       export_gdpr_data: { Args: Record<PropertyKey, never>; Returns: Json }
       get_active_challenges: { Args: Record<PropertyKey, never>; Returns: Json }
       get_community_impact: { Args: Record<PropertyKey, never>; Returns: Json }
+      get_referral_stats: { Args: Record<PropertyKey, never>; Returns: Json }
       get_today_habits: { Args: Record<PropertyKey, never>; Returns: Json }
       get_waitlist_count: { Args: Record<PropertyKey, never>; Returns: number }
+      get_weekly_habit_summary: {
+        Args: Record<PropertyKey, never>
+        Returns: Json
+      }
       join_running_club: {
         Args: { p_club_id: string }
         Returns: {
@@ -744,6 +765,8 @@ export type Database = {
           onboarding_completed: boolean
           pillar_targets: NonNullable<Json>
           points_balance: number
+          referral_code: string
+          referred_by: string | null
           role: string
           selected_pillars: string[]
           streak_count: number
@@ -828,6 +851,15 @@ export type Database = {
         Args: { p_active: boolean; p_reward_id: string }
         Returns: Json
       }
+      partner_update_offer: {
+        Args: {
+          p_discount_label?: string
+          p_points_cost?: number
+          p_reward_id: string
+          p_stock_delta?: number
+        }
+        Returns: Json
+      }
       partner_validate_voucher: { Args: { p_code: string }; Returns: Json }
       redeem_reward: { Args: { p_reward_id: string }; Returns: Json }
       set_subscription_tier: {
@@ -851,6 +883,8 @@ export type Database = {
           onboarding_completed: boolean
           pillar_targets: NonNullable<Json>
           points_balance: number
+          referral_code: string
+          referred_by: string | null
           role: string
           selected_pillars: string[]
           streak_count: number
@@ -895,6 +929,8 @@ export type Database = {
           onboarding_completed: boolean
           pillar_targets: NonNullable<Json>
           points_balance: number
+          referral_code: string
+          referred_by: string | null
           role: string
           selected_pillars: string[]
           streak_count: number
@@ -929,6 +965,8 @@ export type Database = {
           onboarding_completed: boolean
           pillar_targets: NonNullable<Json>
           points_balance: number
+          referral_code: string
+          referred_by: string | null
           role: string
           selected_pillars: string[]
           streak_count: number
@@ -963,6 +1001,8 @@ export type Database = {
           onboarding_completed: boolean
           pillar_targets: NonNullable<Json>
           points_balance: number
+          referral_code: string
+          referred_by: string | null
           role: string
           selected_pillars: string[]
           streak_count: number

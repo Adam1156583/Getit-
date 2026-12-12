@@ -1,11 +1,21 @@
 import { describe, expect, it } from 'vitest';
 import {
+  ALL_PILLARS,
+  NUTRITION_CHALLENGE_ITEMS,
+  PILLAR_LABELS,
+  REFERRAL_BONUS_POINTS,
+  REWARD_CATEGORY_LABELS,
+  TIER_CONFIG,
   TRANSLATIONS,
   calculateAgeYears,
+  calculateWeeklySummaryStats,
   extractVoucherCode,
   formatLocalDateKey,
   isAtLeast16,
   isHabitCompleted,
+  isValidReferralCode,
+  normalizeReferralCode,
+  t,
 } from '../src';
 
 describe('@getit/shared domain rules', () => {
@@ -17,6 +27,15 @@ describe('@getit/shared domain rules', () => {
     expect(isAtLeast16('2011-01-01', refDate)).toBe(false);
     expect(isAtLeast16('invalid-date', refDate)).toBe(false);
     expect(isAtLeast16('2008-02-30', refDate)).toBe(false);
+  });
+
+  it('handles leap-year birthdays, future dates, and whitespace in age calculations', () => {
+    const refDate = new Date('2026-12-12T12:00:00Z');
+    expect(isAtLeast16('  2008-02-29  ', refDate)).toBe(true);
+    expect(calculateAgeYears('2008-02-29', refDate)).toBe(18);
+    expect(isAtLeast16('2010-02-29', refDate)).toBe(false); // 2010 is not a leap year
+    expect(calculateAgeYears('2030-01-01', refDate)).toBe(-4);
+    expect(isAtLeast16('2030-01-01', refDate)).toBe(false);
   });
 
   it('evaluates completion thresholds across all 4 habit pillars', () => {
@@ -35,10 +54,45 @@ describe('@getit/shared domain rules', () => {
     expect(isHabitCompleted('screen_time', 181, 180)).toBe(false);
   });
 
-  it('keeps complete EN and DE translation key parity', () => {
+  it('keeps complete EN and DE translation key parity and non-empty values', () => {
     const enKeys = Object.keys(TRANSLATIONS.en).sort();
     const deKeys = Object.keys(TRANSLATIONS.de).sort();
     expect(deKeys).toEqual(enKeys);
+    for (const key of enKeys) {
+      expect(t('en', key as keyof typeof TRANSLATIONS.en).trim().length).toBeGreaterThan(0);
+      expect(t('de', key as keyof typeof TRANSLATIONS.en).trim().length).toBeGreaterThan(0);
+    }
+  });
+
+  it('keeps EN and DE parity across pillar labels, reward categories, and nutrition items', () => {
+    for (const pillar of ALL_PILLARS) {
+      expect(PILLAR_LABELS.en[pillar].title.length).toBeGreaterThan(0);
+      expect(PILLAR_LABELS.de[pillar].title.length).toBeGreaterThan(0);
+      expect(PILLAR_LABELS.en[pillar].subtitle.length).toBeGreaterThan(0);
+      expect(PILLAR_LABELS.de[pillar].subtitle.length).toBeGreaterThan(0);
+    }
+    const enCats = Object.keys(REWARD_CATEGORY_LABELS.en).sort();
+    const deCats = Object.keys(REWARD_CATEGORY_LABELS.de).sort();
+    expect(deCats).toEqual(enCats);
+    expect(NUTRITION_CHALLENGE_ITEMS).toHaveLength(3);
+    for (const item of NUTRITION_CHALLENGE_ITEMS) {
+      expect(item.en.length).toBeGreaterThan(0);
+      expect(item.de.length).toBeGreaterThan(0);
+    }
+  });
+
+  it('enforces subscription tier pricing and freeze invariants', () => {
+    expect(TIER_CONFIG.free.priceEur).toBe(0);
+    expect(TIER_CONFIG.free.adFree).toBe(false);
+    expect(TIER_CONFIG.free.monthlyFreezes).toBe(1);
+
+    expect(TIER_CONFIG.premium_monthly.adFree).toBe(true);
+    expect(TIER_CONFIG.premium_monthly.monthlyFreezes).toBe(3);
+
+    expect(TIER_CONFIG.premium_yearly.adFree).toBe(true);
+    expect(TIER_CONFIG.premium_yearly.monthlyFreezes).toBe(3);
+    const annualizedMonthly = TIER_CONFIG.premium_monthly.priceEur * 12;
+    expect(TIER_CONFIG.premium_yearly.priceEur).toBeLessThan(annualizedMonthly * 0.75);
   });
 
   it('normalizes voucher codes from plain strings and QR JSON payloads', () => {
@@ -52,5 +106,44 @@ describe('@getit/shared domain rules', () => {
   it('formats local date keys with zero-padded month and day', () => {
     expect(formatLocalDateKey(new Date(2026, 0, 5, 23, 55, 0))).toBe('2026-01-05');
     expect(formatLocalDateKey(new Date(2026, 11, 12, 0, 15, 0))).toBe('2026-12-12');
+  });
+
+  it('normalizes and validates GETIT-XXXXXX referral codes', () => {
+    expect(REFERRAL_BONUS_POINTS).toBe(75);
+    expect(normalizeReferralCode('  getit - a1b2c3  ')).toBe('GETIT-A1B2C3');
+    expect(isValidReferralCode('getit-ab12cd')).toBe(true);
+    expect(isValidReferralCode('GETIT-9Z8Y7X')).toBe(true);
+    expect(isValidReferralCode('GETIT-123')).toBe(false);
+    expect(isValidReferralCode('PROMO-AB12CD')).toBe(false);
+    expect(isValidReferralCode('')).toBe(false);
+  });
+
+  it('computes 7-day weekly consistency summary across empty, partial, and full weeks', () => {
+    expect(calculateWeeklySummaryStats([])).toEqual({
+      days: [],
+      activeDays: 0,
+      totalWeeklyPoints: 0,
+      consistencyPct: 0,
+    });
+
+    const partialDays = [
+      { date: '2026-12-06', completedPillars: 0, totalPillars: 2, pointsEarned: 0, steps: 2100 },
+      { date: '2026-12-07', completedPillars: 2, totalPillars: 2, pointsEarned: 90, steps: 8500 },
+      { date: '2026-12-08', completedPillars: 1, totalPillars: 2, pointsEarned: 50, steps: 8100 },
+      { date: '2026-12-09', completedPillars: 0, totalPillars: 2, pointsEarned: 0, steps: 0 },
+      { date: '2026-12-10', completedPillars: 2, totalPillars: 2, pointsEarned: 90, steps: 9200 },
+      { date: '2026-12-11', completedPillars: 0, totalPillars: 2, pointsEarned: 0, steps: 1200 },
+      { date: '2026-12-12', completedPillars: 2, totalPillars: 2, pointsEarned: 90, steps: 8420 },
+    ];
+    const partial = calculateWeeklySummaryStats(partialDays);
+    expect(partial.activeDays).toBe(4);
+    expect(partial.totalWeeklyPoints).toBe(320);
+    expect(partial.consistencyPct).toBe(57);
+
+    const fullDays = partialDays.map((d) => ({ ...d, completedPillars: 2, pointsEarned: 90 }));
+    const full = calculateWeeklySummaryStats(fullDays);
+    expect(full.activeDays).toBe(7);
+    expect(full.totalWeeklyPoints).toBe(630);
+    expect(full.consistencyPct).toBe(100);
   });
 });

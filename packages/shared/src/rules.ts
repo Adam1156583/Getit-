@@ -1,8 +1,9 @@
-import { HabitPillar, PillarTargets, SubscriptionTier } from './types';
+import { HabitPillar, PillarTargets, SubscriptionTier, WeeklyHabitDay, WeeklyHabitSummary } from './types';
 
 export const MIN_AGE_GDPR_EU = 16;
 export const MIN_SELECTED_PILLARS = 2;
 export const WELCOME_BONUS_POINTS = 150;
+export const REFERRAL_BONUS_POINTS = 75;
 export const STREAK_MILESTONE_INTERVAL = 7;
 export const STREAK_MILESTONE_BONUS = 50;
 export const EU_STORAGE_REGION = 'eu-central-1';
@@ -134,4 +135,33 @@ export function formatLocalDateKey(date: Date = new Date()): string {
   const m = String(date.getMonth() + 1).padStart(2, '0');
   const d = String(date.getDate()).padStart(2, '0');
   return `${y}-${m}-${d}`;
+}
+
+/**
+ * Normalizes a referral invite code by trimming, uppercasing, and stripping whitespace.
+ */
+export function normalizeReferralCode(raw: string): string {
+  return raw.replace(/\s+/g, '').toUpperCase();
+}
+
+/**
+ * Checks whether a normalized referral code matches GETIT-XXXXXX format.
+ */
+export function isValidReferralCode(raw: string): boolean {
+  return /^GETIT-[A-Z0-9]{6}$/.test(normalizeReferralCode(raw));
+}
+
+/**
+ * Computes aggregate 7-day habit consistency statistics from daily rows.
+ */
+export function calculateWeeklySummaryStats(days: WeeklyHabitDay[]): WeeklyHabitSummary {
+  const activeDays = days.filter((d) => d.completedPillars > 0).length;
+  const totalWeeklyPoints = days.reduce((sum, d) => sum + Number(d.pointsEarned || 0), 0);
+  const consistencyPct = Math.round((activeDays / Math.max(1, days.length)) * 100);
+  return {
+    days,
+    activeDays,
+    totalWeeklyPoints,
+    consistencyPct,
+  };
 }

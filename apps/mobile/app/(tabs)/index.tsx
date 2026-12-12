@@ -3,7 +3,7 @@ import { Pressable, RefreshControl, ScrollView, Text, View } from 'react-native'
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Redirect, useFocusEffect, useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
-import { DailyHabitLog, SponsoredChallengeWithState } from '@getit/shared';
+import { DailyHabitLog, SponsoredChallengeWithState, WeeklyHabitSummary } from '@getit/shared';
 import { AdBanner } from '../../src/components/AdBanner';
 import { BrandLogo } from '../../src/components/BrandLogo';
 import { Button } from '../../src/components/Button';
@@ -23,6 +23,7 @@ export default function HomeScreen() {
 
   const [logs, setLogs] = useState<DailyHabitLog[]>([]);
   const [challenges, setChallenges] = useState<SponsoredChallengeWithState[]>([]);
+  const [weeklySummary, setWeeklySummary] = useState<WeeklyHabitSummary | null>(null);
   const [busy, setBusy] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
   const [bannerMsg, setBannerMsg] = useState<string | null>(null);
@@ -37,13 +38,15 @@ export default function HomeScreen() {
 
   const loadToday = useCallback(async () => {
     if (!token) return;
-    const [habitRes, chalRes] = await Promise.all([
+    const [habitRes, chalRes, summaryRes] = await Promise.all([
       api.getTodayHabits(),
       api.getActiveChallenges(),
+      api.getWeeklySummary(),
     ]);
     setLogs(habitRes.logs);
     setUser(habitRes.user);
     setChallenges(chalRes.challenges);
+    setWeeklySummary(summaryRes);
     setErrorMsg(null);
   }, [token, setUser]);
 
@@ -100,6 +103,7 @@ export default function HomeScreen() {
       setUser(res.user);
       showRewardToast(res.pointsEarned);
       api.getActiveChallenges().then((c) => setChallenges(c.challenges)).catch(() => {});
+      api.getWeeklySummary().then(setWeeklySummary).catch(() => {});
     } catch (err: unknown) {
       setErrorMsg(err instanceof Error ? err.message : 'Unable to update steps');
     } finally {
@@ -129,6 +133,7 @@ export default function HomeScreen() {
       setUser(res.user);
       showRewardToast(res.pointsEarned);
       api.getActiveChallenges().then((c) => setChallenges(c.challenges)).catch(() => {});
+      api.getWeeklySummary().then(setWeeklySummary).catch(() => {});
     } catch (err: unknown) {
       setErrorMsg(err instanceof Error ? err.message : 'Unable to sync health data');
     } finally {
@@ -153,6 +158,7 @@ export default function HomeScreen() {
       setUser(res.user);
       showRewardToast(res.pointsEarned);
       api.getActiveChallenges().then((c) => setChallenges(c.challenges)).catch(() => {});
+      api.getWeeklySummary().then(setWeeklySummary).catch(() => {});
     } catch (err: unknown) {
       setErrorMsg(err instanceof Error ? err.message : 'Unable to save nutrition check-in');
     } finally {
@@ -169,6 +175,7 @@ export default function HomeScreen() {
       setUser(res.user);
       showRewardToast(res.pointsEarned);
       api.getActiveChallenges().then((c) => setChallenges(c.challenges)).catch(() => {});
+      api.getWeeklySummary().then(setWeeklySummary).catch(() => {});
     } catch (err: unknown) {
       setErrorMsg(err instanceof Error ? err.message : 'Unable to save habit check-in');
     } finally {
@@ -291,6 +298,59 @@ export default function HomeScreen() {
         {/* Free tier AdBanner (hidden automatically for Premium users) */}
         {!user.adFree && (
           <AdBanner onUpgradePress={() => router.push('/(tabs)/profile')} />
+        )}
+
+        {/* 7-Day Consistency Tracker */}
+        {weeklySummary && (
+          <Card style={{ gap: 10 }}>
+            <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
+              <Text style={{ fontSize: 16, fontWeight: '800', color: COLORS.dark }}>
+                {lang === 'de' ? '7-Tage Konsistenz' : '7-Day Consistency'}
+              </Text>
+              <LimeBadge
+                label={`${weeklySummary.consistencyPct}% • ${weeklySummary.activeDays}/7`}
+                variant="dark"
+              />
+            </View>
+            <View style={{ flexDirection: 'row', justifyContent: 'space-between', gap: 6 }}>
+              {weeklySummary.days.map((day) => {
+                const isActive = day.completedPillars > 0;
+                const isFull = day.completedPillars >= day.totalPillars;
+                return (
+                  <View key={day.date} style={{ flex: 1, alignItems: 'center', gap: 4 }}>
+                    <View
+                      style={{
+                        width: 34,
+                        height: 34,
+                        borderRadius: 17,
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                        backgroundColor: isFull
+                          ? COLORS.lime
+                          : isActive
+                            ? '#DDF89C'
+                            : '#F0F3EC',
+                        borderWidth: isActive ? 1.5 : 1,
+                        borderColor: isActive ? COLORS.dark : COLORS.border,
+                      }}
+                    >
+                      <Text style={{ fontSize: 12, fontWeight: '900', color: COLORS.dark }}>
+                        {isActive ? `${day.completedPillars}` : '–'}
+                      </Text>
+                    </View>
+                    <Text style={{ fontSize: 10, fontWeight: '700', color: COLORS.textSecondary }}>
+                      {day.date.slice(5)}
+                    </Text>
+                  </View>
+                );
+              })}
+            </View>
+            <Text style={{ fontSize: 12, color: COLORS.textSecondary, fontWeight: '600' }}>
+              {lang === 'de'
+                ? `+${weeklySummary.totalWeeklyPoints} Pkt in den letzten 7 Tagen gesammelt`
+                : `+${weeklySummary.totalWeeklyPoints} pts earned across the last 7 days`}
+            </Text>
+          </Card>
         )}
 
         {/* Today's 4-Pillar Habits */}

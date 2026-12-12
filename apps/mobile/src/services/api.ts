@@ -2,7 +2,6 @@ import {
   ClubEvent,
   CommunityImpact,
   DailyHabitLog,
-  DEFAULT_PILLAR_TARGETS,
   HabitPillar,
   HealthPermissions,
   HealthSource,
@@ -16,10 +15,13 @@ import {
   SubscriptionTier,
   UserProfile,
   Voucher,
-  VoucherStatus,
   WeeklyBattle,
+  WeeklyHabitSummary,
 } from '@getit/shared';
 import { supabase } from '../lib/supabase';
+import { mapClub, mapHabitLog, mapProfile, mapVoucher } from './mappers';
+
+export { mapProfile };
 
 export class ApiError extends Error {
   code: string;
@@ -33,55 +35,6 @@ function throwIfError(err: { message: string; code?: string } | null): void {
   if (err) {
     throw new ApiError(err.code ?? 'SUPABASE_ERROR', err.message);
   }
-}
-
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
-export function mapProfile(row: any): UserProfile {
-  return {
-    id: row.id,
-    email: row.email,
-    displayName: row.display_name,
-    dateOfBirth: row.date_of_birth,
-    ageVerified16Plus: Boolean(row.age_verified_16_plus),
-    gdprConsentAt: row.gdpr_consent_at,
-    euRegion: row.eu_region,
-    healthPermissions: row.health_permissions as HealthPermissions,
-    selectedPillars: (row.selected_pillars ?? ['movement', 'nutrition']) as HabitPillar[],
-    pillarTargets: {
-      ...DEFAULT_PILLAR_TARGETS,
-      ...(row.pillar_targets as Partial<PillarTargets>),
-    },
-    onboardingCompleted: Boolean(row.onboarding_completed),
-    tier: row.tier as SubscriptionTier,
-    adFree: Boolean(row.ad_free),
-    streakCount: Number(row.streak_count ?? 0),
-    longestStreak: Number(row.longest_streak ?? 0),
-    streakFreezesRemaining: Number(row.streak_freezes_remaining ?? 0),
-    lastCompletedDate: row.last_completed_date ?? null,
-    pointsBalance: Number(row.points_balance ?? 0),
-    clubId: row.club_id ?? null,
-    dailyReminderEnabled: Boolean(row.daily_reminder_enabled ?? false),
-    dailyReminderTime: row.daily_reminder_time ?? '19:00',
-    createdAt: row.created_at,
-  };
-}
-
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
-function mapHabitLog(row: any): DailyHabitLog {
-  return {
-    id: row.id,
-    userId: row.user_id,
-    date: row.log_date,
-    pillar: row.pillar as HabitPillar,
-    targetValue: Number(row.target_value),
-    currentValue: Number(row.current_value),
-    unit: row.unit,
-    source: row.source as HealthSource,
-    completed: Boolean(row.completed),
-    pointsAwarded: Number(row.points_awarded ?? 0),
-    checkedItems: (row.checked_items ?? []) as string[],
-    updatedAt: row.updated_at,
-  };
 }
 
 export const api = {
@@ -252,16 +205,7 @@ export const api = {
 
     const rsvpSet = new Set((rsvpsRes.data ?? []).map((r) => r.event_id));
     return {
-      clubs: (clubsRes.data ?? []).map((c) => ({
-        id: c.id,
-        name: c.name,
-        city: c.city,
-        institution: c.institution,
-        description: c.description,
-        weeklySteps: c.weekly_steps,
-        weeklyPoints: c.weekly_points,
-        memberCount: c.member_count,
-      })),
+      clubs: (clubsRes.data ?? []).map(mapClub),
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
       events: (eventsRes.data ?? []).map((e: any) => ({
         id: e.id,
@@ -300,16 +244,7 @@ export const api = {
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     const payload = data as { club: any; user: any };
     return {
-      club: {
-        id: payload.club.id,
-        name: payload.club.name,
-        city: payload.club.city,
-        institution: payload.club.institution,
-        description: payload.club.description,
-        weeklySteps: payload.club.weekly_steps,
-        weeklyPoints: payload.club.weekly_points,
-        memberCount: payload.club.member_count,
-      },
+      club: mapClub(payload.club),
       user: mapProfile(payload.user),
     };
   },
@@ -399,26 +334,42 @@ export const api = {
       .order('created_at', { ascending: false });
     throwIfError(error);
     return {
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      vouchers: (data ?? []).map((v: any) => {
-        const isExpired = v.status === 'active' && new Date(v.expires_at).getTime() <= Date.now();
-        return {
-          id: v.id,
-          userId: v.user_id,
-          rewardId: v.reward_id,
-          rewardTitle: v.rewards?.title ?? 'Voucher',
-          partnerName: v.rewards?.partners?.name ?? 'Partner',
-          discountLabel: v.rewards?.discount_label ?? '',
-          category: (v.rewards?.category ?? 'fresh_food') as RewardCategory,
-          code: v.code,
-          qrPayload: v.qr_payload,
-          status: (isExpired ? 'expired' : v.status) as VoucherStatus,
-          expiresAt: v.expires_at,
-          redeemedAt: v.redeemed_at,
-          commissionRecordedEur: Number(v.commission_recorded_eur ?? 0),
-          createdAt: v.created_at,
-        };
-      }),
+      vouchers: (data ?? []).map((v) => mapVoucher(v)),
+    };
+  },
+
+  getWeeklySummary: async (): Promise<WeeklyHabitSummary> => {
+    const { data, error } = await supabase.rpc('get_weekly_habit_summary');
+    throwIfError(error);
+    return data as unknown as WeeklyHabitSummary;
+  },
+
+  getReferralStats: async (): Promise<{
+    referralCode: string;
+    referredBy: string | null;
+    referralsCount: number;
+    bonusPerReferral: number;
+  }> => {
+    const { data, error } = await supabase.rpc('get_referral_stats');
+    throwIfError(error);
+    return data as unknown as {
+      referralCode: string;
+      referredBy: string | null;
+      referralsCount: number;
+      bonusPerReferral: number;
+    };
+  },
+
+  applyReferralCode: async (
+    code: string
+  ): Promise<{ bonusAwarded: number; referrerName: string; user: UserProfile }> => {
+    const { data, error } = await supabase.rpc('apply_referral_code', { p_code: code });
+    throwIfError(error);
+    const payload = data as { bonusAwarded: number; referrerName: string; user: unknown };
+    return {
+      bonusAwarded: Number(payload.bonusAwarded ?? 75),
+      referrerName: payload.referrerName,
+      user: mapProfile(payload.user),
     };
   },
 

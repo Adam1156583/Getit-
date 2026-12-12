@@ -11,6 +11,7 @@ export type LedgerEntryType =
   | 'habit_completion'
   | 'streak_bonus'
   | 'battle_reward'
+  | 'referral_bonus'
   | 'voucher_redemption'
   | 'charity_donation';
 
@@ -65,7 +66,25 @@ export interface UserProfile {
   clubId: string | null;
   dailyReminderEnabled?: boolean;
   dailyReminderTime?: string;
+  referralCode?: string | null;
+  referredBy?: string | null;
+  referralsCount?: number;
   createdAt: string;
+}
+
+export interface WeeklyHabitDay {
+  date: string;
+  completedPillars: number;
+  totalPillars: number;
+  pointsEarned: number;
+  steps: number;
+}
+
+export interface WeeklyHabitSummary {
+  days: WeeklyHabitDay[];
+  activeDays: number;
+  totalWeeklyPoints: number;
+  consistencyPct: number;
 }
 
 export interface DailyHabitLog {
