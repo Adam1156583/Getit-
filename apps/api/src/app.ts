@@ -7,6 +7,8 @@ import { createHabitsRouter } from './routes/habits';
 import { createGdprRouter } from './routes/gdpr';
 import { createPointsRouter } from './routes/points';
 import { createClubsRouter } from './routes/clubs';
+import { createRewardsRouter } from './routes/rewards';
+import { createPartnerRouter } from './routes/partner';
 
 export function createApp(db: DbClient): Express {
   const app = express();
@@ -27,6 +29,8 @@ export function createApp(db: DbClient): Express {
   app.use('/api/habits', createHabitsRouter(db));
   app.use('/api/points', createPointsRouter(db));
   app.use('/api/clubs', createClubsRouter(db));
+  app.use('/api/rewards', createRewardsRouter(db));
+  app.use('/api/partner', createPartnerRouter(db));
   app.use('/api/gdpr', createGdprRouter(db));
 
   return app;

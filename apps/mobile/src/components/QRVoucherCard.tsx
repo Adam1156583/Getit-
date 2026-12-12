@@ -1,0 +1,112 @@
+import React, { useEffect, useState } from 'react';
+import { Platform, Pressable, Text, View } from 'react-native';
+import QRCode from 'react-native-qrcode-svg';
+import { Voucher } from '@getit/shared';
+import { COLORS } from '../theme/tokens';
+import { Card } from './Card';
+import { LimeBadge } from './LimeBadge';
+
+interface QRVoucherCardProps {
+  voucher: Voucher;
+}
+
+function formatCountdown(expiresAtIso: string, nowMs: number): string {
+  const diff = Math.max(0, new Date(expiresAtIso).getTime() - nowMs);
+  if (diff <= 0) return '00:00:00';
+  const totalSec = Math.floor(diff / 1000);
+  const hrs = Math.floor(totalSec / 3600);
+  const mins = Math.floor((totalSec % 3600) / 60);
+  const secs = totalSec % 60;
+  return `${String(hrs).padStart(2, '0')}:${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
+}
+
+export function QRVoucherCard({ voucher }: QRVoucherCardProps) {
+  const [nowMs, setNowMs] = useState(Date.now());
+  const [copied, setCopied] = useState(false);
+
+  useEffect(() => {
+    if (voucher.status !== 'active') return;
+    const timer = setInterval(() => setNowMs(Date.now()), 1000);
+    return () => clearInterval(timer);
+  }, [voucher.status]);
+
+  const handleCopy = async () => {
+    if (Platform.OS === 'web' && typeof navigator !== 'undefined' && navigator.clipboard) {
+      await navigator.clipboard.writeText(voucher.code).catch(() => {});
+    }
+    setCopied(true);
+    setTimeout(() => setCopied(false), 2000);
+  };
+
+  const badgeVariant =
+    voucher.status === 'active'
+      ? 'lime'
+      : voucher.status === 'redeemed'
+        ? 'dark'
+        : 'muted';
+
+  return (
+    <Card style={{ alignItems: 'center', gap: 14, padding: 22 }}>
+      <View style={{ flexDirection: 'row', justifyContent: 'space-between', width: '100%', alignItems: 'center' }}>
+        <LimeBadge label={voucher.discountLabel} variant="dark" />
+        <LimeBadge label={voucher.status.toUpperCase()} variant={badgeVariant} />
+      </View>
+
+      <Text style={{ fontSize: 20, fontWeight: '900', color: COLORS.dark, textAlign: 'center' }}>
+        {voucher.rewardTitle}
+      </Text>
+      <Text style={{ fontSize: 13, color: COLORS.textSecondary, fontWeight: '600' }}>
+        {voucher.partnerName}
+      </Text>
+
+      <View
+        style={{
+          padding: 16,
+          backgroundColor: '#FFFFFF',
+          borderRadius: 20,
+          borderWidth: 2,
+          borderColor: COLORS.dark,
+        }}
+      >
+        <QRCode value={voucher.qrPayload} size={180} color={COLORS.dark} backgroundColor="#FFFFFF" />
+      </View>
+
+      <Pressable
+        onPress={handleCopy}
+        style={{
+          backgroundColor: '#F6F7F4',
+          borderWidth: 1,
+          borderColor: COLORS.border,
+          paddingHorizontal: 18,
+          paddingVertical: 10,
+          borderRadius: 14,
+          alignItems: 'center',
+        }}
+      >
+        <Text style={{ fontSize: 18, fontWeight: '900', letterSpacing: 1.4, color: COLORS.dark }}>
+          {voucher.code}
+        </Text>
+        <Text style={{ fontSize: 11, color: COLORS.sage, fontWeight: '700', marginTop: 2 }}>
+          {copied ? 'Copied to clipboard!' : 'Tap code to copy'}
+        </Text>
+      </Pressable>
+
+      {voucher.status === 'active' ? (
+        <View style={{ alignItems: 'center' }}>
+          <Text style={{ fontSize: 11, fontWeight: '700', color: COLORS.textSecondary }}>
+            EXPIRES IN
+          </Text>
+          <Text style={{ fontSize: 22, fontWeight: '900', color: COLORS.dark, fontVariant: ['tabular-nums'] }}>
+            {formatCountdown(voucher.expiresAt, nowMs)}
+          </Text>
+        </View>
+      ) : (
+        <Text style={{ fontSize: 13, fontWeight: '700', color: COLORS.sage }}>
+          {voucher.status === 'redeemed' && voucher.redeemedAt
+            ? `Redeemed on ${new Date(voucher.redeemedAt).toLocaleString()}`
+            : 'Expired'}
+        </Text>
+      )}
+    </Card>
+  );
+}

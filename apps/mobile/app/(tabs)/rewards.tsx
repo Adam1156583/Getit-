@@ -1,16 +1,242 @@
-import React from 'react';
-import { Text, View } from 'react-native';
+import React, { useCallback, useEffect, useState } from 'react';
+import { Pressable, RefreshControl, ScrollView, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import { Redirect, useRouter } from 'expo-router';
+import {
+  CommunityImpact,
+  REWARD_CATEGORY_LABELS,
+  Reward,
+  RewardCategory,
+  Voucher,
+} from '@getit/shared';
+import { Button } from '../../src/components/Button';
+import { Card } from '../../src/components/Card';
+import { LimeBadge } from '../../src/components/LimeBadge';
+import { useAuth } from '../../src/context/AuthContext';
 import { useLanguage } from '../../src/context/LanguageContext';
+import { api } from '../../src/services/api';
 import { COLORS } from '../../src/theme/tokens';
 
-export default function RewardsPlaceholder() {
-  const { t } = useLanguage();
+const CATEGORIES: Array<RewardCategory | 'all'> = [
+  'all',
+  'fresh_food',
+  'drugstore',
+  'sports_wellness',
+  'donation',
+];
+
+export default function RewardsScreen() {
+  const router = useRouter();
+  const { token, user, setUser } = useAuth();
+  const { lang, t } = useLanguage();
+
+  const [subTab, setSubTab] = useState<'marketplace' | 'vouchers'>('marketplace');
+  const [category, setCategory] = useState<RewardCategory | 'all'>('all');
+  const [rewards, setRewards] = useState<Reward[]>([]);
+  const [vouchers, setVouchers] = useState<Voucher[]>([]);
+  const [impact, setImpact] = useState<CommunityImpact | null>(null);
+  const [refreshing, setRefreshing] = useState(false);
+  const [busyId, setBusyId] = useState<string | null>(null);
+  const [feedback, setFeedback] = useState<string | null>(null);
+
+  const loadAll = useCallback(async () => {
+    if (!token) return;
+    const [rewRes, vchRes, impRes] = await Promise.all([
+      api.getRewards(token, category),
+      api.getMyVouchers(token),
+      api.getCommunityImpact(token),
+    ]);
+    setRewards(rewRes.rewards);
+    setVouchers(vchRes.vouchers);
+    setImpact(impRes.impact);
+  }, [token, category]);
+
+  useEffect(() => {
+    loadAll().catch(() => {});
+  }, [loadAll]);
+
+  if (!user || !token) {
+    return <Redirect href="/(auth)/welcome" />;
+  }
+
+  const handleRefresh = async () => {
+    setRefreshing(true);
+    try {
+      await loadAll();
+    } finally {
+      setRefreshing(false);
+    }
+  };
+
+  const handleRedeem = async (reward: Reward) => {
+    setBusyId(reward.id);
+    setFeedback(null);
+    try {
+      const res = await api.redeemReward(token, reward.id);
+      setUser(res.user);
+      await loadAll();
+      if (res.donated) {
+        setFeedback(`Thank you! Donated ${reward.pointsCost} pts to ${reward.partnerName}.`);
+      } else if (res.voucher) {
+        router.push(`/voucher/${res.voucher.id}`);
+      }
+    } catch (e: unknown) {
+      setFeedback(e instanceof Error ? e.message : 'Unable to redeem reward');
+    } finally {
+      setBusyId(null);
+    }
+  };
+
   return (
-    <SafeAreaView style={{ flex: 1, backgroundColor: COLORS.canvas, padding: 20 }}>
-      <View>
-        <Text style={{ fontSize: 22, fontWeight: '800', color: COLORS.dark }}>{t('tabRewards')}</Text>
-      </View>
+    <SafeAreaView style={{ flex: 1, backgroundColor: COLORS.canvas }}>
+      <ScrollView
+        contentContainerStyle={{ padding: 20, gap: 16, maxWidth: 640, alignSelf: 'center', width: '100%' }}
+        refreshControl={<RefreshControl refreshing={refreshing} onRefresh={handleRefresh} />}
+      >
+        <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
+          <Text style={{ fontSize: 24, fontWeight: '900', color: COLORS.dark }}>{t('tabRewards')}</Text>
+          <LimeBadge label={`${user.pointsBalance.toLocaleString()} pts`} variant="dark" />
+        </View>
+
+        {/* Sub-tab switch */}
+        <View style={{ flexDirection: 'row', gap: 8 }}>
+          <Pressable
+            onPress={() => setSubTab('marketplace')}
+            style={{
+              flex: 1,
+              backgroundColor: subTab === 'marketplace' ? COLORS.dark : '#EDF1E9',
+              paddingVertical: 10,
+              borderRadius: 999,
+              alignItems: 'center',
+            }}
+          >
+            <Text style={{ color: subTab === 'marketplace' ? COLORS.lime : COLORS.dark, fontWeight: '800', fontSize: 13 }}>
+              {t('rewardsMarketplace')}
+            </Text>
+          </Pressable>
+          <Pressable
+            onPress={() => setSubTab('vouchers')}
+            style={{
+              flex: 1,
+              backgroundColor: subTab === 'vouchers' ? COLORS.dark : '#EDF1E9',
+              paddingVertical: 10,
+              borderRadius: 999,
+              alignItems: 'center',
+            }}
+          >
+            <Text style={{ color: subTab === 'vouchers' ? COLORS.lime : COLORS.dark, fontWeight: '800', fontSize: 13 }}>
+              {t('myVouchers')} ({vouchers.length})
+            </Text>
+          </Pressable>
+        </View>
+
+        {feedback && (
+          <View style={{ backgroundColor: COLORS.lime, padding: 12, borderRadius: 14 }}>
+            <Text style={{ color: COLORS.dark, fontWeight: '800', fontSize: 13 }}>{feedback}</Text>
+          </View>
+        )}
+
+        {subTab === 'marketplace' ? (
+          <>
+            {impact && (
+              <Card variant="dark" style={{ gap: 8 }}>
+                <LimeBadge label={t('communityImpact')} />
+                <Text style={{ color: COLORS.textOnDark, fontSize: 15, fontWeight: '800' }}>
+                  {impact.freshFoodVouchersRedeemed} fresh-food vouchers • {impact.totalPointsDonated.toLocaleString()} pts donated (€{impact.estimatedCharityEur.toFixed(2)})
+                </Text>
+              </Card>
+            )}
+
+            {/* Category filter chips */}
+            <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 8 }}>
+              {CATEGORIES.map((cat) => {
+                const active = category === cat;
+                return (
+                  <Pressable
+                    key={cat}
+                    onPress={() => setCategory(cat)}
+                    style={{
+                      backgroundColor: active ? COLORS.lime : COLORS.surface,
+                      borderWidth: 1,
+                      borderColor: active ? COLORS.lime : COLORS.border,
+                      paddingHorizontal: 14,
+                      paddingVertical: 8,
+                      borderRadius: 999,
+                    }}
+                  >
+                    <Text style={{ color: COLORS.dark, fontWeight: '800', fontSize: 12 }}>
+                      {REWARD_CATEGORY_LABELS[lang][cat]}
+                    </Text>
+                  </Pressable>
+                );
+              })}
+            </ScrollView>
+
+            {rewards.map((reward) => {
+              const affordable = user.pointsBalance >= reward.pointsCost;
+              const isDonation = reward.category === 'donation';
+              return (
+                <Card key={reward.id} style={{ gap: 10 }}>
+                  <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
+                    <LimeBadge label={reward.discountLabel} variant={isDonation ? 'dark' : 'lime'} />
+                    <Text style={{ fontSize: 14, fontWeight: '900', color: COLORS.dark }}>
+                      {reward.pointsCost} pts
+                    </Text>
+                  </View>
+                  <Text style={{ fontSize: 17, fontWeight: '800', color: COLORS.dark }}>{reward.title}</Text>
+                  <Text style={{ fontSize: 12, fontWeight: '700', color: COLORS.sage }}>{reward.partnerName}</Text>
+                  <Text style={{ fontSize: 13, color: COLORS.textSecondary }}>{reward.description}</Text>
+
+                  <Button
+                    title={
+                      !affordable
+                        ? `Need ${reward.pointsCost - user.pointsBalance} more pts`
+                        : isDonation
+                          ? t('donatePoints')
+                          : t('redeemNow')
+                    }
+                    onPress={() => handleRedeem(reward)}
+                    disabled={!affordable || busyId === reward.id}
+                    loading={busyId === reward.id}
+                    variant={isDonation ? 'dark' : 'lime'}
+                  />
+                </Card>
+              );
+            })}
+          </>
+        ) : (
+          <>
+            {vouchers.length === 0 ? (
+              <Card>
+                <Text style={{ fontSize: 14, color: COLORS.textSecondary }}>
+                  No vouchers yet. Redeem points in the Marketplace to generate your first QR code!
+                </Text>
+              </Card>
+            ) : (
+              vouchers.map((v) => (
+                <Pressable key={v.id} onPress={() => router.push(`/voucher/${v.id}`)}>
+                  <Card style={{ gap: 6 }}>
+                    <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
+                      <LimeBadge label={v.discountLabel} variant="dark" />
+                      <LimeBadge
+                        label={v.status.toUpperCase()}
+                        variant={v.status === 'active' ? 'lime' : 'muted'}
+                      />
+                    </View>
+                    <Text style={{ fontSize: 16, fontWeight: '800', color: COLORS.dark }}>{v.rewardTitle}</Text>
+                    <Text style={{ fontSize: 12, color: COLORS.textSecondary }}>
+                      {v.partnerName} • Code: {v.code}
+                    </Text>
+                    <Text style={{ fontSize: 12, fontWeight: '700', color: COLORS.dark, marginTop: 4 }}>
+                      Tap to open QR code & countdown timer →
+                    </Text>
+                  </Card>
+                </Pressable>
+              ))
+            )}
+          </>
+        )}
+      </ScrollView>
     </SafeAreaView>
   );
 }

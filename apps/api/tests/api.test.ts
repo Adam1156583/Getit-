@@ -195,4 +195,91 @@ describe('getit! API integration tests', () => {
       expect(rsvpRes.body.event.userRsvped).toBe(true);
     });
   });
+
+  describe('Milestone 4: Rewards Marketplace, QR Vouchers & Partner B2B Portal', () => {
+    it('redeems rewards into QR vouchers, tracks charity impact, lets partners create offers, and prevents double redemption', async () => {
+      const login = await request(app)
+        .post('/api/auth/login')
+        .send({ email: 'laura@getit.de', password: 'getit2026' });
+      const token = login.body.token as string;
+
+      // Partner creates a new live coupon offer
+      const createOffer = await request(app)
+        .post('/api/partner/offers')
+        .set('Authorization', `Bearer ${token}`)
+        .send({
+          partnerId: 'ptr-supermarket',
+          title: '25% off Organic Berries',
+          description: 'Fresh local berries on sale',
+          category: 'fresh_food',
+          pointsCost: 250,
+          discountLabel: '25% OFF',
+          expiryHours: 48,
+        });
+      expect(createOffer.status).toBe(201);
+      const newOfferId = createOffer.body.reward.id as string;
+
+      // Marketplace immediately shows the new offer
+      const rewardsRes = await request(app)
+        .get('/api/rewards?category=fresh_food')
+        .set('Authorization', `Bearer ${token}`);
+      expect(rewardsRes.status).toBe(200);
+      expect(rewardsRes.body.rewards.some((r: { id: string }) => r.id === newOfferId)).toBe(true);
+
+      // Laura redeems the new offer (1240 -> 990 pts)
+      const redeemRes = await request(app)
+        .post(`/api/rewards/${newOfferId}/redeem`)
+        .set('Authorization', `Bearer ${token}`);
+      expect(redeemRes.status).toBe(201);
+      expect(redeemRes.body.user.pointsBalance).toBe(990);
+      const voucherCode = redeemRes.body.voucher.code as string;
+      expect(voucherCode).toMatch(/^GETIT-FRSH-/);
+
+      // Donate points to charity (990 -> 790 pts)
+      const donateRes = await request(app)
+        .post('/api/rewards/rew-donate-meal/redeem')
+        .set('Authorization', `Bearer ${token}`);
+      expect(donateRes.status).toBe(201);
+      expect(donateRes.body.donated).toBe(true);
+      expect(donateRes.body.user.pointsBalance).toBe(790);
+
+      // Insufficient points blocked (800 pts > 790 pts)
+      const tooExpensive = await request(app)
+        .post('/api/rewards/rew-sports-10/redeem')
+        .set('Authorization', `Bearer ${token}`);
+      expect(tooExpensive.status).toBe(400);
+      expect(tooExpensive.body.error).toBe('INSUFFICIENT_POINTS');
+
+      // Partner validates voucher code
+      const validateRes = await request(app)
+        .post('/api/partner/vouchers/validate')
+        .set('Authorization', `Bearer ${token}`)
+        .send({ code: voucherCode });
+      expect(validateRes.status).toBe(200);
+      expect(validateRes.body.valid).toBe(true);
+
+      // Partner marks voucher redeemed -> records €1.50 commission
+      const markRes = await request(app)
+        .post(`/api/partner/vouchers/${voucherCode}/redeem`)
+        .set('Authorization', `Bearer ${token}`);
+      expect(markRes.status).toBe(200);
+      expect(markRes.body.voucher.status).toBe('redeemed');
+      expect(markRes.body.commissionEarnedEur).toBe(1.5);
+
+      // Double redemption blocked with 409
+      const doubleRedeem = await request(app)
+        .post(`/api/partner/vouchers/${voucherCode}/redeem`)
+        .set('Authorization', `Bearer ${token}`);
+      expect(doubleRedeem.status).toBe(409);
+      expect(doubleRedeem.body.error).toBe('ALREADY_REDEEMED');
+
+      // Partner dashboard reflects redemption & commission
+      const dashRes = await request(app)
+        .get('/api/partner/dashboard')
+        .set('Authorization', `Bearer ${token}`);
+      expect(dashRes.status).toBe(200);
+      expect(dashRes.body.kpis.totalRedemptions).toBe(1);
+      expect(dashRes.body.kpis.commissionRevenueEur).toBe(1.5);
+    });
+  });
 });
