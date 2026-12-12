@@ -1,3 +1,5 @@
+import fs from 'node:fs';
+import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import {
   ALL_PILLARS,
@@ -178,6 +180,29 @@ describe('@getit/shared domain rules', () => {
       expect(withdrawalText).toContain('14');
       expect(withdrawalText).toContain('355 BGB');
       expect(b2bText).toMatch(/AVV|DPA/);
+    }
+  });
+
+  it('enforces iOS Privacy Manifest, read-only HealthKit, zero remote Google Fonts, and Art. 32 HTTP headers', () => {
+    const repoRoot = path.resolve(__dirname, '../../..');
+
+    for (const htmlRel of ['apps/landing/index.html', 'apps/partner-web/index.html']) {
+      const html = fs.readFileSync(path.join(repoRoot, htmlRel), 'utf8');
+      expect(html).not.toMatch(/fonts\.googleapis\.com|fonts\.gstatic\.com|googletagmanager/i);
+    }
+
+    const appJson = JSON.parse(fs.readFileSync(path.join(repoRoot, 'apps/mobile/app.json'), 'utf8'));
+    expect(appJson.expo.ios.infoPlist.ITSAppUsesNonExemptEncryption).toBe(false);
+    expect(appJson.expo.ios.infoPlist.NSHealthShareUsageDescription).toContain('GDPR Art. 9(2)(a)');
+    expect(appJson.expo.ios.infoPlist.NSHealthUpdateUsageDescription).toBeUndefined();
+    expect(appJson.expo.ios.privacyManifests.NSPrivacyTracking).toBe(false);
+    expect(appJson.expo.ios.privacyManifests.NSPrivacyTrackingDomains).toEqual([]);
+
+    for (const vercelRel of ['apps/landing/vercel.json', 'apps/partner-web/vercel.json']) {
+      const vercelCfg = JSON.parse(fs.readFileSync(path.join(repoRoot, vercelRel), 'utf8'));
+      const headerKeys = vercelCfg.headers[0].headers.map((h: { key: string }) => h.key);
+      expect(headerKeys).toContain('Strict-Transport-Security');
+      expect(headerKeys).toContain('Permissions-Policy');
     }
   });
 });

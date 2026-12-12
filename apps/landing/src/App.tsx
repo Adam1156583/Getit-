@@ -22,7 +22,7 @@ const CITIES = ['Munich', 'Berlin', 'Hamburg', 'Cologne', 'Frankfurt', 'Heidelbe
 
 export default function App() {
   const [lang, setLang] = useState<'en' | 'de'>('en');
-  const [waitlistCount, setWaitlistCount] = useState<number>(120);
+  const [waitlistCount, setWaitlistCount] = useState<number | null>(null);
 
   const [email, setEmail] = useState('');
   const [city, setCity] = useState('Munich');
@@ -31,6 +31,10 @@ export default function App() {
   const [busy, setBusy] = useState(false);
   const [submitted, setSubmitted] = useState<'new' | 'already' | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [showUnsub, setShowUnsub] = useState(false);
+  const [unsubEmail, setUnsubEmail] = useState('');
+  const [unsubBusy, setUnsubBusy] = useState(false);
+  const [unsubDone, setUnsubDone] = useState(false);
   const [legalModal, setLegalModal] = useState<LegalModal>(null);
 
   const isDe = lang === 'de';
@@ -109,6 +113,27 @@ export default function App() {
     }
   };
 
+  const handleUnsubscribe = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!unsubEmail.trim()) return;
+    setUnsubBusy(true);
+    setUnsubDone(false);
+    setError(null);
+    try {
+      const { error: unsubErr } = await supabase.rpc('unsubscribe_waitlist', {
+        p_email: unsubEmail.trim().toLowerCase(),
+      });
+      if (unsubErr) throw unsubErr;
+      setUnsubDone(true);
+      setUnsubEmail('');
+      await refreshCount();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Unable to process withdrawal request');
+    } finally {
+      setUnsubBusy(false);
+    }
+  };
+
   return (
     <div className="min-h-screen bg-canvas text-dark">
       {/* Header */}
@@ -152,7 +177,13 @@ export default function App() {
           <div className="inline-flex items-center gap-2 rounded-full bg-surface border border-border px-4 py-1.5 text-xs font-extrabold text-dark shadow-sm">
             <Sparkles className="h-3.5 w-3.5 text-sage" />
             <span>
-              {waitlistCount.toLocaleString()} {isDe ? 'junge Menschen auf der Warteliste' : 'students & young adults on the waitlist'}
+              {waitlistCount !== null && waitlistCount > 0
+                ? `${waitlistCount.toLocaleString()} ${
+                    isDe ? 'junge Menschen auf der Warteliste' : 'students & young adults on the waitlist'
+                  }`
+                : isDe
+                  ? 'EU-Beta-Warteliste jetzt offen • München & DE'
+                  : 'EU Beta Waitlist Now Open • Munich & DE'}
             </span>
           </div>
 
@@ -446,6 +477,50 @@ export default function App() {
               {busy ? '...' : isDe ? 'Auf die Warteliste' : 'Join the Waitlist'}
             </button>
           </form>
+
+          <div className="pt-2 border-t border-[#2B4032]">
+            <button
+              type="button"
+              onClick={() => {
+                setShowUnsub((v) => !v);
+                setUnsubDone(false);
+              }}
+              className="text-xs font-bold text-sage hover:text-lime underline"
+            >
+              {isDe
+                ? 'Bereits angemeldet? E-Mail abbestellen & löschen (DSGVO Art. 7 Abs. 3 & § 7 UWG)'
+                : 'Already registered? Unsubscribe / Erase email (GDPR Art. 7(3) & § 7 UWG)'}
+            </button>
+
+            {showUnsub && (
+              <form onSubmit={handleUnsubscribe} className="mt-3 space-y-2.5">
+                <div className="flex flex-col sm:flex-row gap-2">
+                  <input
+                    required
+                    type="email"
+                    value={unsubEmail}
+                    onChange={(e) => setUnsubEmail(e.target.value)}
+                    placeholder={isDe ? 'E-Mail-Adresse zum Löschen eingeben' : 'Enter email to erase'}
+                    className="flex-1 rounded-2xl bg-[#1D2E23] border border-[#2B4032] px-4 py-2.5 text-xs text-canvas placeholder:text-sage outline-none focus:border-lime"
+                  />
+                  <button
+                    type="submit"
+                    disabled={unsubBusy}
+                    className="rounded-full border border-lime px-4 py-2.5 text-xs font-extrabold text-lime hover:bg-lime hover:text-dark disabled:opacity-50"
+                  >
+                    {unsubBusy ? '...' : isDe ? 'Widerrufen & Löschen' : 'Unsubscribe & Erase'}
+                  </button>
+                </div>
+                {unsubDone && (
+                  <p className="text-xs font-bold text-lime">
+                    {isDe
+                      ? 'Falls diese Adresse eingetragen war, wurde sie unverzüglich aus unserer EU-Warteliste gelöscht.'
+                      : 'If this address was registered, it has been immediately removed from our EU waitlist.'}
+                  </p>
+                )}
+              </form>
+            )}
+          </div>
         </div>
       </section>
 

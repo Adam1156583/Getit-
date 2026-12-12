@@ -4,14 +4,22 @@ function trackErrors(page: Page): {
   pageErrors: string[];
   consoleErrors: string[];
   failedResponses: Array<{ url: string; status: number }>;
+  forbiddenThirdPartyRequests: string[];
 } {
   const pageErrors: string[] = [];
   const consoleErrors: string[] = [];
   const failedResponses: Array<{ url: string; status: number }> = [];
+  const forbiddenThirdPartyRequests: string[] = [];
   page.on('pageerror', (err) => pageErrors.push(err.message));
   page.on('console', (msg) => {
     if (msg.type() === 'error') {
       consoleErrors.push(msg.text());
+    }
+  });
+  page.on('request', (req) => {
+    const url = req.url();
+    if (/fonts\.googleapis\.com|fonts\.gstatic\.com|googletagmanager|google-analytics/i.test(url)) {
+      forbiddenThirdPartyRequests.push(url);
     }
   });
   page.on('response', (res) => {
@@ -19,25 +27,24 @@ function trackErrors(page: Page): {
       failedResponses.push({ url: res.url(), status: res.status() });
     }
   });
-  return { pageErrors, consoleErrors, failedResponses };
+  return { pageErrors, consoleErrors, failedResponses, forbiddenThirdPartyRequests };
 }
 
 test.describe('getit! Live End-to-End Browser QA', () => {
   test('1. Landing Page Desktop (5174): i18n, 16+ gate, live waitlist insert & legal modals', async ({
     page,
   }) => {
-    const { pageErrors, consoleErrors, failedResponses } = trackErrors(page);
+    const { pageErrors, consoleErrors, failedResponses, forbiddenThirdPartyRequests } = trackErrors(page);
     await page.goto('http://localhost:5174', { waitUntil: 'networkidle' });
 
     await expect(page.getByRole('heading', { name: /Get your life together\./ })).toBeVisible();
     await expect(page.getByText('And get rewarded.', { exact: true })).toBeVisible();
     await expect(page.getByText('2,480 pts')).toBeVisible();
 
-    const waitlistPill = page.locator('text=/\\d+ students & young adults on the waitlist/');
+    const waitlistPill = page.locator(
+      'text=/EU Beta Waitlist Now Open|\\d+ students & young adults on the waitlist/'
+    );
     await expect(waitlistPill).toBeVisible();
-    const initialText = (await waitlistPill.textContent()) ?? '';
-    const initialCount = Number(initialText.replace(/\D/g, ''));
-    expect(initialCount).toBeGreaterThanOrEqual(120);
 
     // Toggle EN -> DE and verify German copy
     await page.getByRole('button', { name: 'EN', exact: true }).click();
@@ -61,6 +68,14 @@ test.describe('getit! Live End-to-End Browser QA', () => {
     const alreadyBanner = page.getByText('You’re already registered on our waitlist');
     await expect(newBanner.or(alreadyBanner)).toBeVisible({ timeout: 10_000 });
     const wasDuplicate = await alreadyBanner.isVisible();
+
+    // Test self-service GDPR Art. 7(3) / § 7 UWG waitlist unsubscribe & cleanup
+    await page.getByRole('button', { name: /Already registered\? Unsubscribe/ }).click();
+    await page.getByPlaceholder('Enter email to erase').fill('e2e-pw-waitlist@example.com');
+    await page.getByRole('button', { name: 'Unsubscribe & Erase' }).click();
+    await expect(
+      page.getByText(/immediately removed from our EU waitlist/)
+    ).toBeVisible({ timeout: 10_000 });
 
     // Open & close Impressum, Privacy, and Terms modals in EN/DE + Escape key
     await expect(page.getByText(/Double Opt-In \(§ 7 UWG\)/)).toBeVisible();
@@ -89,6 +104,7 @@ test.describe('getit! Live End-to-End Browser QA', () => {
     await expect(page.getByText(/BayLDA/).first()).toBeVisible();
     await page.getByRole('button', { name: 'Schließen' }).click();
 
+    expect(forbiddenThirdPartyRequests).toEqual([]);
     expect(pageErrors).toEqual([]);
     const unexpectedConsoleErrors = wasDuplicate
       ? consoleErrors.filter((msg) => !msg.includes('status of 409'))
@@ -104,7 +120,8 @@ test.describe('getit! Live End-to-End Browser QA', () => {
     page,
   }) => {
     await page.setViewportSize({ width: 390, height: 844 });
-    const { pageErrors, consoleErrors, failedResponses } = trackErrors(page);
+    const { pageErrors, consoleErrors, failedResponses, forbiddenThirdPartyRequests } =
+      trackErrors(page);
     await page.goto('http://localhost:5174', { waitUntil: 'networkidle' });
 
     await expect(page.getByRole('button', { name: 'Join the Waitlist' })).toBeVisible();
@@ -114,6 +131,7 @@ test.describe('getit! Live End-to-End Browser QA', () => {
       () => document.documentElement.scrollWidth > window.innerWidth
     );
     expect(hasOverflow).toBe(false);
+    expect(forbiddenThirdPartyRequests).toEqual([]);
     expect(pageErrors).toEqual([]);
     expect(consoleErrors).toEqual([]);
     expect(failedResponses).toEqual([]);
@@ -122,7 +140,8 @@ test.describe('getit! Live End-to-End Browser QA', () => {
   test('3. Mobile Web App (8081): Welcome EN/DE switch & Forgot Password validation', async ({
     page,
   }) => {
-    const { pageErrors, consoleErrors, failedResponses } = trackErrors(page);
+    const { pageErrors, consoleErrors, failedResponses, forbiddenThirdPartyRequests } =
+      trackErrors(page);
     await page.goto('http://localhost:8081', { waitUntil: 'networkidle' });
 
     await expect(page.getByText('Get your life together. And get rewarded.')).toBeVisible({
@@ -149,6 +168,7 @@ test.describe('getit! Live End-to-End Browser QA', () => {
     await page.getByText('Back', { exact: true }).last().click();
     await expect(page.getByText('Create Account (16+)')).toBeVisible();
 
+    expect(forbiddenThirdPartyRequests).toEqual([]);
     expect(pageErrors).toEqual([]);
     expect(consoleErrors).toEqual([]);
     expect(failedResponses).toEqual([]);
@@ -157,7 +177,8 @@ test.describe('getit! Live End-to-End Browser QA', () => {
   test('4. Mobile Web App (8081): Registration 16+ badge, GDPR consent guard & Legal screen', async ({
     page,
   }) => {
-    const { pageErrors, consoleErrors, failedResponses } = trackErrors(page);
+    const { pageErrors, consoleErrors, failedResponses, forbiddenThirdPartyRequests } =
+      trackErrors(page);
     await page.goto('http://localhost:8081', { waitUntil: 'networkidle' });
 
     await page.getByText('Create Account (16+)').click();
@@ -195,6 +216,7 @@ test.describe('getit! Live End-to-End Browser QA', () => {
     await expect(page.getByText(/eu-west-1/).first()).toBeVisible();
     await expect(page.getByText(/NOT a medical device/).first()).toBeVisible();
 
+    expect(forbiddenThirdPartyRequests).toEqual([]);
     expect(pageErrors).toEqual([]);
     expect(consoleErrors).toEqual([]);
     expect(failedResponses).toEqual([]);
@@ -203,7 +225,8 @@ test.describe('getit! Live End-to-End Browser QA', () => {
   test('5. Mobile Web App (8081): Invalid Sign In surfaces error cleanly without crash', async ({
     page,
   }) => {
-    const { pageErrors, consoleErrors, failedResponses } = trackErrors(page);
+    const { pageErrors, consoleErrors, failedResponses, forbiddenThirdPartyRequests } =
+      trackErrors(page);
     await page.goto('http://localhost:8081', { waitUntil: 'networkidle' });
 
     await expect(page.getByText('Welcome back')).toBeVisible({ timeout: 15_000 });
@@ -215,6 +238,7 @@ test.describe('getit! Live End-to-End Browser QA', () => {
       timeout: 10_000,
     });
 
+    expect(forbiddenThirdPartyRequests).toEqual([]);
     expect(pageErrors).toEqual([]);
     const unexpectedConsoleErrors = consoleErrors.filter(
       (msg) => !msg.includes('status of 400')
@@ -229,7 +253,8 @@ test.describe('getit! Live End-to-End Browser QA', () => {
   test('6. Mobile Web App (8081): Unauthenticated access to protected routes redirects to Welcome', async ({
     page,
   }) => {
-    const { pageErrors, consoleErrors, failedResponses } = trackErrors(page);
+    const { pageErrors, consoleErrors, failedResponses, forbiddenThirdPartyRequests } =
+      trackErrors(page);
 
     for (const protectedPath of ['/profile', '/rewards', '/clubs']) {
       await page.goto(`http://localhost:8081${protectedPath}`, { waitUntil: 'networkidle' });
@@ -238,6 +263,7 @@ test.describe('getit! Live End-to-End Browser QA', () => {
       });
     }
 
+    expect(forbiddenThirdPartyRequests).toEqual([]);
     expect(pageErrors).toEqual([]);
     expect(consoleErrors).toEqual([]);
     expect(failedResponses).toEqual([]);
@@ -246,7 +272,8 @@ test.describe('getit! Live End-to-End Browser QA', () => {
   test('7. Partner & B2B Portal (5173): AuthGate, EN/DE, 16+ gate & password reset', async ({
     page,
   }) => {
-    const { pageErrors, consoleErrors, failedResponses } = trackErrors(page);
+    const { pageErrors, consoleErrors, failedResponses, forbiddenThirdPartyRequests } =
+      trackErrors(page);
     await page.goto('http://localhost:5173', { waitUntil: 'networkidle' });
 
     await expect(page.getByText('Partner & B2B')).toBeVisible();
@@ -290,6 +317,7 @@ test.describe('getit! Live End-to-End Browser QA', () => {
     await page.getByRole('button', { name: 'Back to Sign In' }).click();
     await expect(page.getByRole('button', { name: 'Forgot password?' })).toBeVisible();
 
+    expect(forbiddenThirdPartyRequests).toEqual([]);
     expect(pageErrors).toEqual([]);
     expect(consoleErrors).toEqual([]);
     expect(failedResponses).toEqual([]);
@@ -299,7 +327,8 @@ test.describe('getit! Live End-to-End Browser QA', () => {
     page,
   }) => {
     await page.setViewportSize({ width: 390, height: 844 });
-    const { pageErrors, consoleErrors, failedResponses } = trackErrors(page);
+    const { pageErrors, consoleErrors, failedResponses, forbiddenThirdPartyRequests } =
+      trackErrors(page);
     await page.goto('http://localhost:5173', { waitUntil: 'networkidle' });
 
     await expect(page.getByRole('button', { name: 'Sign In', exact: true }).first()).toBeVisible();
@@ -308,6 +337,7 @@ test.describe('getit! Live End-to-End Browser QA', () => {
       () => document.documentElement.scrollWidth > window.innerWidth
     );
     expect(hasOverflow).toBe(false);
+    expect(forbiddenThirdPartyRequests).toEqual([]);
     expect(pageErrors).toEqual([]);
     expect(consoleErrors).toEqual([]);
     expect(failedResponses).toEqual([]);

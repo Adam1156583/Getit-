@@ -971,6 +971,7 @@ export type Database = {
         Returns: Json
       }
       toggle_event_rsvp: { Args: { p_event_id: string }; Returns: Json }
+      unsubscribe_waitlist: { Args: { p_email: string }; Returns: Json }
       update_display_name: {
         Args: { p_display_name: string }
         Returns: {
