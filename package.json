@@ -1,0 +1,18 @@
+{
+  "name": "getit-monorepo",
+  "version": "1.0.0",
+  "private": true,
+  "workspaces": [
+    "packages/shared",
+    "apps/api",
+    "apps/mobile"
+  ],
+  "scripts": {
+    "dev:api": "npm run dev --workspace=@getit/api",
+    "dev:web": "npm run web --workspace=@getit/mobile",
+    "dev:mobile": "npm run start --workspace=@getit/mobile",
+    "build:shared": "npm run build --workspace=@getit/shared",
+    "typecheck": "npm run typecheck --workspace=@getit/shared && npm run typecheck --workspace=@getit/api && npm run typecheck --workspace=@getit/mobile",
+    "test": "npm test --workspace=@getit/api"
+  }
+}

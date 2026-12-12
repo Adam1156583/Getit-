@@ -1,0 +1,108 @@
+import { HabitPillar, PillarTargets, SubscriptionTier } from './types';
+
+export const MIN_AGE_GDPR_EU = 16;
+export const MIN_SELECTED_PILLARS = 2;
+export const WELCOME_BONUS_POINTS = 150;
+export const STREAK_MILESTONE_INTERVAL = 7;
+export const STREAK_MILESTONE_BONUS = 50;
+export const EU_STORAGE_REGION = 'eu-central-1';
+
+export const ALL_PILLARS: HabitPillar[] = [
+  'movement',
+  'nutrition',
+  'sleep',
+  'screen_time',
+];
+
+export const DEFAULT_PILLAR_TARGETS: PillarTargets = {
+  movement: 8000,
+  nutrition: 3,
+  sleep: 7.5,
+  screen_time: 180,
+};
+
+export const PILLAR_UNITS: Record<HabitPillar, string> = {
+  movement: 'steps',
+  nutrition: 'checks',
+  sleep: 'hrs',
+  screen_time: 'min',
+};
+
+export const PILLAR_POINTS: Record<HabitPillar, number> = {
+  movement: 50,
+  nutrition: 40,
+  sleep: 40,
+  screen_time: 45,
+};
+
+export const NUTRITION_CHALLENGE_ITEMS = [
+  { id: 'fresh_fruit', en: '2 portions of fresh fruit or vegetables', de: '2 Portionen frisches Obst oder Gemüse' },
+  { id: 'whole_grain', en: 'Whole-grain or freshly prepared meal', de: 'Vollkorn oder frisch zubereitete Mahlzeit' },
+  { id: 'hydration', en: '1.5L+ water or unsweetened tea', de: '1,5L+ Wasser oder ungesüßter Tee' },
+] as const;
+
+export const TIER_CONFIG: Record<
+  SubscriptionTier,
+  { label: string; priceEur: number; interval: string; adFree: boolean; monthlyFreezes: number }
+> = {
+  free: {
+    label: 'Free',
+    priceEur: 0,
+    interval: 'forever',
+    adFree: false,
+    monthlyFreezes: 1,
+  },
+  premium_monthly: {
+    label: 'Premium Monthly',
+    priceEur: 2.99,
+    interval: 'month',
+    adFree: true,
+    monthlyFreezes: 3,
+  },
+  premium_yearly: {
+    label: 'Premium Annual',
+    priceEur: 24.99,
+    interval: 'year',
+    adFree: true,
+    monthlyFreezes: 3,
+  },
+};
+
+export function calculateAgeYears(dateOfBirthIso: string, now: Date = new Date()): number | null {
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(dateOfBirthIso.trim());
+  if (!match) return null;
+  const year = Number(match[1]);
+  const month = Number(match[2]) - 1;
+  const day = Number(match[3]);
+  const dob = new Date(Date.UTC(year, month, day));
+  if (
+    Number.isNaN(dob.getTime()) ||
+    dob.getUTCFullYear() !== year ||
+    dob.getUTCMonth() !== month ||
+    dob.getUTCDate() !== day
+  ) {
+    return null;
+  }
+
+  const nowY = now.getUTCFullYear();
+  const nowM = now.getUTCMonth();
+  const nowD = now.getUTCDate();
+  let age = nowY - year;
+  if (nowM < month || (nowM === month && nowD < day)) {
+    age -= 1;
+  }
+  return age;
+}
+
+export function isAtLeast16(dateOfBirthIso: string, now: Date = new Date()): boolean {
+  const age = calculateAgeYears(dateOfBirthIso, now);
+  return age !== null && age >= MIN_AGE_GDPR_EU;
+}
+
+export function isHabitCompleted(pillar: HabitPillar, currentValue: number, targetValue: number): boolean {
+  if (pillar === 'screen_time') {
+    // Goal is keeping screen time at or below target minutes
+    return currentValue > 0 && currentValue <= targetValue;
+  }
+  return currentValue >= targetValue;
+}

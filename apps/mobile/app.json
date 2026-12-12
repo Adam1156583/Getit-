@@ -1,0 +1,27 @@
+{
+  "expo": {
+    "name": "getit!",
+    "slug": "getit-app",
+    "version": "1.0.0",
+    "scheme": "getit",
+    "orientation": "portrait",
+    "userInterfaceStyle": "light",
+    "ios": {
+      "supportsTablet": true,
+      "bundleIdentifier": "de.getit.app"
+    },
+    "android": {
+      "package": "de.getit.app"
+    },
+    "web": {
+      "bundler": "metro",
+      "output": "single"
+    },
+    "plugins": [
+      "expo-router"
+    ],
+    "experiments": {
+      "typedRoutes": true
+    }
+  }
+}
