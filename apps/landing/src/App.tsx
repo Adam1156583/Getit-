@@ -45,6 +45,17 @@ export default function App() {
     refreshCount();
   }, []);
 
+  useEffect(() => {
+    if (!legalModal) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setLegalModal(null);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [legalModal]);
+
   const handleJoinWaitlist = async (e: React.FormEvent) => {
     e.preventDefault();
     setError(null);
@@ -458,8 +469,14 @@ export default function App() {
 
       {/* Legal Modal */}
       {legalModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4">
-          <div className="w-full max-w-lg rounded-3xl bg-surface p-6 space-y-4">
+        <div
+          onClick={() => setLegalModal(null)}
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-lg rounded-3xl bg-surface p-6 space-y-4"
+          >
             <div className="flex items-center justify-between">
               <h3 className="text-lg font-black">
                 {legalModal === 'impressum'
@@ -473,6 +490,8 @@ export default function App() {
                       : 'Terms of Use'}
               </h3>
               <button
+                type="button"
+                aria-label={isDe ? 'Schließen' : 'Close'}
                 onClick={() => setLegalModal(null)}
                 className="rounded-full bg-canvas p-2 text-dark"
               >
@@ -481,10 +500,16 @@ export default function App() {
             </div>
             <p className="text-sm text-muted leading-relaxed">
               {legalModal === 'impressum'
-                ? 'getit! UG (haftungsbeschränkt) i.G., München, Deutschland. Kontakt: hello@getit.de • Datenschutzbeauftragter (DSB): privacy@getit.de.'
+                ? isDe
+                  ? 'getit! UG (haftungsbeschränkt) i.G., München, Deutschland. Kontakt: hello@getit.de • Datenschutzbeauftragter (DSB): privacy@getit.de.'
+                  : 'getit! UG (limited liability, in formation), Munich, Germany. Contact: hello@getit.de • Data Protection Officer (DPO): privacy@getit.de.'
                 : legalModal === 'privacy'
-                  ? 'Alle Daten werden DSGVO-konform ausschließlich auf EU-Servern (Supabase EU West, eu-west-1) gespeichert. Gemäß Art. 8 DSGVO beträgt das Mindestalter 16 Jahre. Du hast jederzeit das Recht auf Auskunft, Export (Art. 20 DSGVO) und Löschung (Art. 17 DSGVO).'
-                  : 'Die Nutzung der getit! Basis-App sowie die Eintragung auf die Warteliste sind kostenlos. Gesammelte Punkte können im Marktplatz gegen teilnehmende Partner-Gutscheine oder Spenden eingelöst werden.'}
+                  ? isDe
+                    ? 'Alle Daten werden DSGVO-konform ausschließlich auf EU-Servern (Supabase EU West, eu-west-1) gespeichert. Gemäß Art. 8 DSGVO beträgt das Mindestalter 16 Jahre. Du hast jederzeit das Recht auf Auskunft, Export (Art. 20 DSGVO) und Löschung (Art. 17 DSGVO).'
+                    : 'All personal data is processed under EU GDPR strictly on EU servers (Supabase EU West, eu-west-1). Per GDPR Art. 8, minimum age is 16 years. You have the right to access, export (GDPR Art. 20), and permanently erase your account (GDPR Art. 17) at any time.'
+                  : isDe
+                    ? 'Die Nutzung der getit! Basis-App sowie die Eintragung auf die Warteliste sind kostenlos. Gesammelte Punkte können im Marktplatz gegen teilnehmende Partner-Gutscheine oder Spenden eingelöst werden.'
+                    : 'The core getit! app and waitlist registration are free to use. Earned habit points can be redeemed in the Marketplace for participating partner vouchers or charitable donations.'}
             </p>
           </div>
         </div>

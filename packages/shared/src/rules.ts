@@ -106,3 +106,32 @@ export function isHabitCompleted(pillar: HabitPillar, currentValue: number, targ
   }
   return currentValue >= targetValue;
 }
+
+/**
+ * Extracts a normalized uppercase voucher code from either plain text or a QR JSON payload.
+ */
+export function extractVoucherCode(raw: string): string {
+  const trimmed = raw.trim();
+  if (!trimmed) return '';
+  if (trimmed.startsWith('{')) {
+    try {
+      const parsed = JSON.parse(trimmed) as { code?: unknown };
+      if (typeof parsed?.code === 'string' && parsed.code.trim().length > 0) {
+        return parsed.code.trim().toUpperCase();
+      }
+    } catch {
+      // Fall back to plain code normalization
+    }
+  }
+  return trimmed.toUpperCase();
+}
+
+/**
+ * Formats a Date as YYYY-MM-DD in the user's local timezone.
+ */
+export function formatLocalDateKey(date: Date = new Date()): string {
+  const y = date.getFullYear();
+  const m = String(date.getMonth() + 1).padStart(2, '0');
+  const d = String(date.getDate()).padStart(2, '0');
+  return `${y}-${m}-${d}`;
+}

@@ -1,22 +1,32 @@
 import { expect, Page, test } from '@playwright/test';
 
-function trackErrors(page: Page): { pageErrors: string[]; consoleErrors: string[] } {
+function trackErrors(page: Page): {
+  pageErrors: string[];
+  consoleErrors: string[];
+  failedResponses: Array<{ url: string; status: number }>;
+} {
   const pageErrors: string[] = [];
   const consoleErrors: string[] = [];
+  const failedResponses: Array<{ url: string; status: number }> = [];
   page.on('pageerror', (err) => pageErrors.push(err.message));
   page.on('console', (msg) => {
     if (msg.type() === 'error') {
       consoleErrors.push(msg.text());
     }
   });
-  return { pageErrors, consoleErrors };
+  page.on('response', (res) => {
+    if (res.status() >= 400) {
+      failedResponses.push({ url: res.url(), status: res.status() });
+    }
+  });
+  return { pageErrors, consoleErrors, failedResponses };
 }
 
 test.describe('getit! Live End-to-End Browser QA', () => {
   test('1. Public Waitlist Landing Page (http://localhost:5174): i18n, 16+ gate, live Supabase insert & legal modals', async ({
     page,
   }) => {
-    const { pageErrors, consoleErrors } = trackErrors(page);
+    const { pageErrors, consoleErrors, failedResponses } = trackErrors(page);
     await page.goto('http://localhost:5174', { waitUntil: 'networkidle' });
 
     await expect(page.getByRole('heading', { name: /Get your life together\./ })).toBeVisible();
@@ -52,26 +62,37 @@ test.describe('getit! Live End-to-End Browser QA', () => {
     await expect(newBanner.or(alreadyBanner)).toBeVisible({ timeout: 10_000 });
     const wasDuplicate = await alreadyBanner.isVisible();
 
-    // Open & close Impressum and Privacy modals
+    // Open & close Impressum and Privacy modals in EN, test Escape close, and verify DE legal text
     await page.getByRole('button', { name: 'Impressum' }).click();
-    await expect(page.getByText(/getit! UG/)).toBeVisible();
-    await page.locator('.fixed button').first().click();
+    await expect(page.getByText(/Munich, Germany/)).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(page.getByText(/Munich, Germany/)).not.toBeVisible();
 
     await page.getByRole('button', { name: 'Privacy (EU GDPR)' }).click();
+    await expect(page.getByText(/All personal data is processed under EU GDPR/)).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(page.getByText(/All personal data is processed under EU GDPR/)).not.toBeVisible();
+
+    await page.getByRole('button', { name: 'EN', exact: true }).click();
+    await page.getByRole('button', { name: 'Datenschutz (DSGVO)' }).click();
     await expect(page.getByText(/Supabase EU West/)).toBeVisible();
-    await page.locator('.fixed button').first().click();
+    await page.getByRole('button', { name: 'Schließen' }).click();
 
     expect(pageErrors).toEqual([]);
     const unexpectedConsoleErrors = wasDuplicate
       ? consoleErrors.filter((msg) => !msg.includes('status of 409'))
       : consoleErrors;
     expect(unexpectedConsoleErrors).toEqual([]);
+    const unexpectedHttpFailures = wasDuplicate
+      ? failedResponses.filter((r) => r.status !== 409)
+      : failedResponses;
+    expect(unexpectedHttpFailures).toEqual([]);
   });
 
   test('2. Consumer Mobile Web App (http://localhost:8081): Auth screens, 16+ age gate & legal pages', async ({
     page,
   }) => {
-    const { pageErrors, consoleErrors } = trackErrors(page);
+    const { pageErrors, consoleErrors, failedResponses } = trackErrors(page);
     await page.goto('http://localhost:8081', { waitUntil: 'networkidle' });
 
     await expect(page.getByText('Get your life together. And get rewarded.')).toBeVisible({
@@ -110,12 +131,13 @@ test.describe('getit! Live End-to-End Browser QA', () => {
 
     expect(pageErrors).toEqual([]);
     expect(consoleErrors).toEqual([]);
+    expect(failedResponses).toEqual([]);
   });
 
   test('3. Partner & B2B Web Portal (http://localhost:5173): AuthGate, EN/DE, 16+ gate & password reset', async ({
     page,
   }) => {
-    const { pageErrors, consoleErrors } = trackErrors(page);
+    const { pageErrors, consoleErrors, failedResponses } = trackErrors(page);
     await page.goto('http://localhost:5173', { waitUntil: 'networkidle' });
 
     await expect(page.getByText('Partner & B2B')).toBeVisible();
@@ -135,12 +157,15 @@ test.describe('getit! Live End-to-End Browser QA', () => {
     await page.getByRole('button', { name: 'Create Partner Account' }).click();
     await expect(page.getByText(/Minimum age 16 required/i)).toBeVisible();
 
-    // Forgot password view
+    // Forgot password view & clean return via Back to Sign In
     await page.getByRole('button', { name: 'Sign In' }).click();
     await page.getByRole('button', { name: 'Forgot password?' }).click();
     await expect(page.getByRole('button', { name: 'Send Reset Link' })).toBeVisible();
+    await page.getByRole('button', { name: 'Back to Sign In' }).click();
+    await expect(page.getByRole('button', { name: 'Forgot password?' })).toBeVisible();
 
     expect(pageErrors).toEqual([]);
     expect(consoleErrors).toEqual([]);
+    expect(failedResponses).toEqual([]);
   });
 });

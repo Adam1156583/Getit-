@@ -2,6 +2,8 @@ import { describe, expect, it } from 'vitest';
 import {
   TRANSLATIONS,
   calculateAgeYears,
+  extractVoucherCode,
+  formatLocalDateKey,
   isAtLeast16,
   isHabitCompleted,
 } from '../src';
@@ -37,5 +39,18 @@ describe('@getit/shared domain rules', () => {
     const enKeys = Object.keys(TRANSLATIONS.en).sort();
     const deKeys = Object.keys(TRANSLATIONS.de).sort();
     expect(deKeys).toEqual(enKeys);
+  });
+
+  it('normalizes voucher codes from plain strings and QR JSON payloads', () => {
+    expect(extractVoucherCode('  getit-frsh-abc123  ')).toBe('GETIT-FRSH-ABC123');
+    expect(extractVoucherCode('{"code":"getit-biom-789xyz","v":1}')).toBe('GETIT-BIOM-789XYZ');
+    expect(extractVoucherCode('{"partner":"Biomarkt"}')).toBe('{"PARTNER":"BIOMARKT"}');
+    expect(extractVoucherCode('{bad-json')).toBe('{BAD-JSON');
+    expect(extractVoucherCode('   ')).toBe('');
+  });
+
+  it('formats local date keys with zero-padded month and day', () => {
+    expect(formatLocalDateKey(new Date(2026, 0, 5, 23, 55, 0))).toBe('2026-01-05');
+    expect(formatLocalDateKey(new Date(2026, 11, 12, 0, 15, 0))).toBe('2026-12-12');
   });
 });

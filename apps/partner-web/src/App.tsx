@@ -1,6 +1,14 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { Session } from '@supabase/supabase-js';
-import { HabitPillar, Reward, RewardCategory, SponsoredChallenge, Voucher } from '@getit/shared';
+import {
+  HabitPillar,
+  Reward,
+  RewardCategory,
+  SponsoredChallenge,
+  Voucher,
+  extractVoucherCode,
+  formatLocalDateKey,
+} from '@getit/shared';
 import { BarChart3, Building2, Camera, CheckCircle2, Download, LogOut, Plus, QrCode, RefreshCw, Sparkles, Store } from 'lucide-react';
 import { supabase } from './lib/supabase';
 import { AuthGate } from './components/AuthGate';
@@ -72,22 +80,32 @@ export default function App() {
   const [chalPoints, setChalPoints] = useState('100');
   const [chalBudget, setChalBudget] = useState('2000');
 
+  // Password recovery state
+  const [recoveryMode, setRecoveryMode] = useState(false);
+  const [newPassword, setNewPassword] = useState('');
+  const [recoveryMsg, setRecoveryMsg] = useState<string | null>(null);
+  const [recoveryError, setRecoveryError] = useState<string | null>(null);
+
   // B2B License ROI Estimator state
   const [b2bPlan, setB2bPlan] = useState<'school' | 'employer'>('school');
   const [b2bSeats, setB2bSeats] = useState(250);
+
+  const isDe = lang === 'de';
 
   const last7Days = useMemo(() => {
     const days: Array<{ iso: string; label: string; count: number; eur: number }> = [];
     for (let i = 6; i >= 0; i--) {
       const d = new Date();
       d.setDate(d.getDate() - i);
-      const iso = d.toISOString().slice(0, 10);
+      const iso = formatLocalDateKey(d);
       days.push({ iso, label: iso.slice(5), count: 0, eur: 0 });
     }
     const byIso = new Map(days.map((d) => [d.iso, d]));
     for (const item of history) {
       if (!item.redeemedAt) continue;
-      const day = byIso.get(item.redeemedAt.slice(0, 10));
+      const redeemedDate = new Date(item.redeemedAt);
+      if (Number.isNaN(redeemedDate.getTime())) continue;
+      const day = byIso.get(formatLocalDateKey(redeemedDate));
       if (day) {
         day.count += 1;
         day.eur += Number(item.commissionRecordedEur ?? 0);
@@ -103,7 +121,10 @@ export default function App() {
       setSession(data.session);
       setAuthReady(true);
     });
-    const { data: sub } = supabase.auth.onAuthStateChange((_evt, nextSession) => {
+    const { data: sub } = supabase.auth.onAuthStateChange((event, nextSession) => {
+      if (event === 'PASSWORD_RECOVERY') {
+        setRecoveryMode(true);
+      }
       setSession(nextSession);
     });
     return () => sub.subscription.unsubscribe();
@@ -123,15 +144,17 @@ export default function App() {
       if (!histRes.error && Array.isArray(histRes.data)) {
         setHistory(histRes.data as unknown as RedemptionHistoryItem[]);
       }
-      if (payload.partners.length > 0 && !payload.partners.some((p) => p.id === selectedPartnerId)) {
-        setSelectedPartnerId(payload.partners[0].id);
+      if (payload.partners.length > 0) {
+        setSelectedPartnerId((prev) =>
+          payload.partners.some((p) => p.id === prev) ? prev : payload.partners[0].id
+        );
       }
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : 'Unable to load dashboard');
     } finally {
       setLoadingDash(false);
     }
-  }, [session, selectedPartnerId]);
+  }, [session]);
 
   useEffect(() => {
     loadDashboard();
@@ -167,6 +190,95 @@ export default function App() {
     return <AuthGate lang={lang} onToggleLang={() => setLang((l) => (l === 'en' ? 'de' : 'en'))} />;
   }
 
+  if (recoveryMode) {
+    const handleRecoverySubmit = async (e: React.FormEvent) => {
+      e.preventDefault();
+      setRecoveryError(null);
+      setRecoveryMsg(null);
+      setBusy(true);
+      try {
+        if (newPassword.length < 6) {
+          throw new Error(
+            isDe ? 'Passwort muss mindestens 6 Zeichen haben.' : 'Password must be at least 6 characters.'
+          );
+        }
+        const { error } = await supabase.auth.updateUser({ password: newPassword });
+        if (error) throw error;
+        setNewPassword('');
+        setRecoveryMsg(
+          isDe ? 'Neues Passwort gespeichert!' : 'New password saved!'
+        );
+        setRecoveryMode(false);
+      } catch (err) {
+        setRecoveryError(err instanceof Error ? err.message : 'Failed to update password');
+      } finally {
+        setBusy(false);
+      }
+    };
+
+    return (
+      <div className="min-h-screen bg-canvas flex items-center justify-center p-6">
+        <form
+          onSubmit={handleRecoverySubmit}
+          className="w-full max-w-md rounded-3xl bg-surface border border-border p-6 space-y-4 shadow-sm"
+        >
+          <div className="flex items-center justify-between">
+            <h1 className="text-xl font-black text-dark">
+              {isDe ? 'Neues Passwort festlegen' : 'Set New Password'}
+            </h1>
+            <button
+              type="button"
+              onClick={() => setLang((l) => (l === 'en' ? 'de' : 'en'))}
+              className="rounded-full bg-dark px-3 py-1 text-xs font-bold text-lime"
+            >
+              {lang.toUpperCase()}
+            </button>
+          </div>
+          <p className="text-xs text-muted">
+            {isDe
+              ? 'Vergib ein neues Passwort für dein getit! Partner-Konto.'
+              : 'Enter a new password for your getit! Partner account.'}
+          </p>
+          <input
+            required
+            type="password"
+            minLength={6}
+            value={newPassword}
+            onChange={(e) => setNewPassword(e.target.value)}
+            placeholder="••••••••"
+            className="w-full rounded-xl border border-border bg-canvas px-3.5 py-2.5 text-sm outline-none focus:border-dark"
+          />
+          {recoveryError && (
+            <div className="rounded-xl bg-red-50 border border-red-200 p-3 text-xs font-bold text-red-700">
+              {recoveryError}
+            </div>
+          )}
+          {recoveryMsg && (
+            <div className="rounded-xl bg-lime/30 border border-lime p-3 text-xs font-bold text-dark">
+              {recoveryMsg}
+            </div>
+          )}
+          <div className="flex gap-2">
+            <button
+              type="submit"
+              disabled={busy}
+              className="flex-1 rounded-full bg-lime py-2.5 text-sm font-extrabold text-dark"
+            >
+              {busy ? '...' : isDe ? 'Passwort speichern' : 'Save Password'}
+            </button>
+            <button
+              type="button"
+              onClick={() => setRecoveryMode(false)}
+              className="rounded-full border border-border px-4 py-2.5 text-xs font-bold text-dark"
+            >
+              {isDe ? 'Abbrechen' : 'Cancel'}
+            </button>
+          </div>
+        </form>
+      </div>
+    );
+  }
+
   if (dashboard && dashboard.partners.length === 0) {
     return (
       <PartnerOnboarding
@@ -178,19 +290,25 @@ export default function App() {
   }
 
   const handleValidate = async (rawCode?: string) => {
-    const input = (rawCode ?? codeInput).trim();
-    if (!input) return;
-    setCodeInput(input);
+    const normalized = extractVoucherCode(rawCode ?? codeInput);
+    if (!normalized) return;
+    setCodeInput(normalized);
     setBusy(true);
     setErrorMsg(null);
     setStatusMsg(null);
 
     try {
-      const { data, error } = await supabase.rpc('partner_validate_voucher', { p_code: input });
+      const { data, error } = await supabase.rpc('partner_validate_voucher', { p_code: normalized });
       if (error) throw error;
       const res = data as unknown as { valid: boolean; voucher: Voucher; reason?: string };
       setValidatedVoucher(res.voucher);
-      setStatusMsg(res.valid ? 'Valid active voucher — ready for checkout.' : res.reason ?? 'Invalid');
+      setStatusMsg(
+        res.valid
+          ? isDe
+            ? 'Gültiger aktiver Gutschein — bereit für die Kasse.'
+            : 'Valid active voucher — ready for checkout.'
+          : res.reason ?? (isDe ? 'Ungültig' : 'Invalid')
+      );
     } catch (err) {
       setValidatedVoucher(null);
       setErrorMsg(err instanceof Error ? err.message : 'Validation failed');
@@ -248,6 +366,7 @@ export default function App() {
 
   const handleToggleOffer = async (offer: Reward) => {
     setBusy(true);
+    setErrorMsg(null);
     try {
       const { error } = await supabase.rpc('partner_toggle_offer', {
         p_reward_id: offer.id,
@@ -255,6 +374,8 @@ export default function App() {
       });
       if (error) throw error;
       await loadDashboard();
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Failed to update offer status');
     } finally {
       setBusy(false);
     }
@@ -301,7 +422,7 @@ export default function App() {
     const url = URL.createObjectURL(blob);
     const link = document.createElement('a');
     link.href = url;
-    link.download = `getit-partner-redemptions-${new Date().toISOString().slice(0, 10)}.csv`;
+    link.download = `getit-partner-redemptions-${formatLocalDateKey()}.csv`;
     link.click();
     URL.revokeObjectURL(url);
   };
@@ -357,27 +478,36 @@ export default function App() {
         {dashboard && (
           <section className="rounded-3xl bg-dark p-6 text-canvas grid gap-6 sm:grid-cols-4">
             <div>
-              <p className="text-[11px] font-bold uppercase text-sage">Redeemed Vouchers</p>
+              <p className="text-[11px] font-bold uppercase text-sage">
+                {isDe ? 'Eingelöste Gutscheine' : 'Redeemed Vouchers'}
+              </p>
               <p className="text-3xl font-black text-lime mt-1">{dashboard.kpis.totalRedemptions}</p>
             </div>
             <div>
-              <p className="text-[11px] font-bold uppercase text-sage">Commission Revenue</p>
+              <p className="text-[11px] font-bold uppercase text-sage">
+                {isDe ? 'Provisionserlös' : 'Commission Revenue'}
+              </p>
               <p className="text-3xl font-black text-lime mt-1">
                 €{Number(dashboard.kpis.commissionRevenueEur).toFixed(2)}
               </p>
             </div>
             <div>
-              <p className="text-[11px] font-bold uppercase text-sage">Active Offers</p>
+              <p className="text-[11px] font-bold uppercase text-sage">
+                {isDe ? 'Aktive Angebote' : 'Active Offers'}
+              </p>
               <p className="text-3xl font-black mt-1">{dashboard.kpis.activeOffersCount}</p>
             </div>
             <div>
-              <p className="text-[11px] font-bold uppercase text-sage">B2B Licensing</p>
+              <p className="text-[11px] font-bold uppercase text-sage">
+                {isDe ? 'B2B-Lizenzen' : 'B2B Licensing'}
+              </p>
               <p className="text-sm font-bold mt-2">
-                Schools €{dashboard.kpis.b2bSchoolMonthlyEur.toFixed(2)}/mo • Employers €
-                {dashboard.kpis.b2bEmployerMonthlyEur.toFixed(2)}/mo
+                {isDe ? 'Schulen' : 'Schools'} €{dashboard.kpis.b2bSchoolMonthlyEur.toFixed(2)}/mo •{' '}
+                {isDe ? 'Firmen' : 'Employers'} €{dashboard.kpis.b2bEmployerMonthlyEur.toFixed(2)}/mo
               </p>
               <p className="text-xs text-sage mt-1">
-                Community donated: {dashboard.kpis.donatedPointsTotal.toLocaleString()} pts
+                {isDe ? 'Community-Spenden' : 'Community donated'}:{' '}
+                {dashboard.kpis.donatedPointsTotal.toLocaleString()} pts
               </p>
             </div>
           </section>
@@ -407,7 +537,7 @@ export default function App() {
                 className="inline-flex items-center gap-1.5 rounded-full bg-dark px-3.5 py-2 text-xs font-bold text-lime"
               >
                 <Camera className="h-3.5 w-3.5" />
-                Scan QR
+                {isDe ? 'QR scannen' : 'Scan QR'}
               </button>
             </div>
 
@@ -423,7 +553,7 @@ export default function App() {
                 onClick={() => handleValidate()}
                 className="rounded-full bg-dark px-5 py-2.5 text-xs font-extrabold text-lime"
               >
-                Validate
+                {isDe ? 'Prüfen' : 'Validate'}
               </button>
             </div>
 
@@ -467,7 +597,7 @@ export default function App() {
                     className="w-full inline-flex items-center justify-center gap-2 rounded-full bg-lime py-2.5 text-sm font-extrabold text-dark"
                   >
                     <CheckCircle2 className="h-4 w-4" />
-                    Mark as Redeemed
+                    {isDe ? 'Als eingelöst markieren' : 'Mark as Redeemed'}
                   </button>
                 )}
               </div>
@@ -546,7 +676,7 @@ export default function App() {
                 disabled={busy}
                 className="w-full rounded-full bg-lime py-2.5 text-sm font-extrabold text-dark"
               >
-                Publish Live to Marketplace
+                {isDe ? 'Live im Marktplatz veröffentlichen' : 'Publish Live to Marketplace'}
               </button>
             </form>
           </section>
@@ -555,7 +685,9 @@ export default function App() {
         {/* Offers Table & Sponsored Challenges */}
         <div className="grid gap-6 lg:grid-cols-2">
           <section className="rounded-3xl bg-surface border border-border p-6 space-y-3">
-            <h2 className="font-black text-lg">Your Active & Paused Offers</h2>
+            <h2 className="font-black text-lg">
+              {isDe ? 'Deine aktiven & pausierten Angebote' : 'Your Active & Paused Offers'}
+            </h2>
             <div className="space-y-2.5">
               {dashboard?.offers.map((offer) => (
                 <div
@@ -580,7 +712,7 @@ export default function App() {
                       offer.active ? 'bg-lime text-dark' : 'bg-border text-muted'
                     }`}
                   >
-                    {offer.active ? 'Active' : 'Paused'}
+                    {offer.active ? (isDe ? 'Aktiv' : 'Active') : isDe ? 'Pausiert' : 'Paused'}
                   </button>
                 </div>
               ))}
@@ -590,7 +722,7 @@ export default function App() {
           <section className="rounded-3xl bg-surface border border-border p-6 space-y-4">
             <div className="flex items-center gap-2 font-black text-lg">
               <Sparkles className="h-5 w-5" />
-              <span>Sponsor a Community Challenge</span>
+              <span>{isDe ? 'Community-Challenge sponsern' : 'Sponsor a Community Challenge'}</span>
             </div>
 
             <form onSubmit={handleCreateChallenge} className="space-y-3">
@@ -641,7 +773,7 @@ export default function App() {
                 disabled={busy}
                 className="w-full rounded-full bg-dark py-2.5 text-sm font-extrabold text-lime"
               >
-                Launch Sponsored Challenge
+                {isDe ? 'Gesponserte Challenge starten' : 'Launch Sponsored Challenge'}
               </button>
             </form>
 
@@ -705,7 +837,7 @@ export default function App() {
                   b2bPlan === 'school' ? 'bg-lime text-dark' : 'bg-[#1D2E23] text-canvas'
                 }`}
               >
-                Schools (€1.00 / user / mo)
+                {isDe ? 'Schulen (€1,00 / Nutzer / Mon.)' : 'Schools (€1.00 / user / mo)'}
               </button>
               <button
                 type="button"
@@ -714,13 +846,15 @@ export default function App() {
                   b2bPlan === 'employer' ? 'bg-lime text-dark' : 'bg-[#1D2E23] text-canvas'
                 }`}
               >
-                Employers (€2.00 / user / mo)
+                {isDe ? 'Firmen (€2,00 / Nutzer / Mon.)' : 'Employers (€2.00 / user / mo)'}
               </button>
             </div>
             <div>
               <div className="flex justify-between text-xs font-bold mb-1">
-                <span className="text-sage">Active seats</span>
-                <span className="text-lime">{b2bSeats.toLocaleString()} users</span>
+                <span className="text-sage">{isDe ? 'Aktive Plätze' : 'Active seats'}</span>
+                <span className="text-lime">
+                  {b2bSeats.toLocaleString()} {isDe ? 'Nutzer' : 'users'}
+                </span>
               </div>
               <input
                 type="range"
@@ -734,19 +868,25 @@ export default function App() {
             </div>
             <div className="grid grid-cols-3 gap-3 rounded-2xl bg-[#1D2E23] p-4 text-center">
               <div>
-                <p className="text-[10px] uppercase text-sage font-bold">Monthly</p>
+                <p className="text-[10px] uppercase text-sage font-bold">
+                  {isDe ? 'Monatlich' : 'Monthly'}
+                </p>
                 <p className="text-lg font-black text-lime">
                   €{(b2bSeats * (b2bPlan === 'school' ? 1 : 2)).toLocaleString()}
                 </p>
               </div>
               <div>
-                <p className="text-[10px] uppercase text-sage font-bold">Annual</p>
+                <p className="text-[10px] uppercase text-sage font-bold">
+                  {isDe ? 'Jährlich' : 'Annual'}
+                </p>
                 <p className="text-lg font-black text-canvas">
                   €{(b2bSeats * (b2bPlan === 'school' ? 12 : 24)).toLocaleString()}
                 </p>
               </div>
               <div>
-                <p className="text-[10px] uppercase text-sage font-bold">Est. Habits/mo</p>
+                <p className="text-[10px] uppercase text-sage font-bold">
+                  {isDe ? 'Gewohnheiten/Mon.' : 'Est. Habits/mo'}
+                </p>
                 <p className="text-lg font-black text-lime">
                   {(b2bSeats * 18).toLocaleString()}
                 </p>
@@ -760,10 +900,12 @@ export default function App() {
           <div className="flex items-center justify-between gap-4 flex-wrap">
             <div>
               <h2 className="font-black text-lg">
-                {lang === 'de' ? 'Einlösungen & Provisions-Verlauf' : 'Redemption & Commission Ledger'}
+                {isDe ? 'Einlösungen & Provisions-Verlauf' : 'Redemption & Commission Ledger'}
               </h2>
               <p className="text-xs text-muted">
-                Live synced via Supabase Realtime • Ready for accounting export
+                {isDe
+                  ? 'Live synchronisiert über Supabase Realtime • Bereit für den Buchhaltungsexport'
+                  : 'Live synced via Supabase Realtime • Ready for accounting export'}
               </p>
             </div>
             <button
@@ -772,13 +914,15 @@ export default function App() {
               className="inline-flex items-center gap-2 rounded-full bg-dark px-4 py-2 text-xs font-extrabold text-lime disabled:opacity-40"
             >
               <Download className="h-3.5 w-3.5" />
-              Export CSV ({history.length})
+              {isDe ? 'CSV exportieren' : 'Export CSV'} ({history.length})
             </button>
           </div>
 
           {history.length === 0 ? (
             <p className="text-xs text-muted">
-              No redeemed vouchers recorded yet for your organization. Validate a code above to record your first commission.
+              {isDe
+                ? 'Noch keine eingelösten Gutscheine für dein Unternehmen erfasst. Prüfe oben einen Code, um deine erste Provision zu verbuchen.'
+                : 'No redeemed vouchers recorded yet for your organization. Validate a code above to record your first commission.'}
             </p>
           ) : (
             <div className="overflow-x-auto">

@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { Pressable, ScrollView, Switch, Text, View } from 'react-native';
+import { Platform, Pressable, ScrollView, Switch, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { Redirect, useRouter } from 'expo-router';
+import { Redirect, useFocusEffect, useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import {
   ALL_PILLARS,
@@ -29,10 +29,11 @@ export default function ProfileScreen() {
   const { lang, toggleLang, t } = useLanguage();
 
   const [ledger, setLedger] = useState<PointsLedgerEntry[]>([]);
-  const [exportPreview, setExportPreview] = useState<string | null>(null);
+  const [exportFullJson, setExportFullJson] = useState<string | null>(null);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [busy, setBusy] = useState(false);
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [editPillars, setEditPillars] = useState<HabitPillar[]>(user?.selectedPillars ?? ['movement', 'nutrition']);
   const [editTargets, setEditTargets] = useState<PillarTargets>(
     user?.pillarTargets ?? { movement: 8000, nutrition: 3, sleep: 7.5, screen_time: 180 }
@@ -46,14 +47,16 @@ export default function ProfileScreen() {
   }, [user]);
 
   const loadLedger = useCallback(async () => {
-    if (!user) return;
+    if (!user?.id) return;
     const res = await api.getLedger(user.id);
     setLedger(res.entries);
   }, [user?.id]);
 
-  useEffect(() => {
-    loadLedger().catch(() => {});
-  }, [loadLedger, user?.pointsBalance]);
+  useFocusEffect(
+    useCallback(() => {
+      loadLedger().catch(() => {});
+    }, [loadLedger, user?.pointsBalance])
+  );
 
   if (!user || !token) {
     return <Redirect href="/(auth)/welcome" />;
@@ -62,12 +65,13 @@ export default function ProfileScreen() {
   const handleUseFreeze = async () => {
     setBusy(true);
     setStatusMsg(null);
+    setErrorMsg(null);
     try {
       const res = await api.useStreakFreeze();
       setUser(res.user);
       setStatusMsg('Streak freeze activated for today!');
     } catch (e: unknown) {
-      setStatusMsg(e instanceof Error ? e.message : 'Unable to use streak freeze');
+      setErrorMsg(e instanceof Error ? e.message : 'Unable to use streak freeze');
     } finally {
       setBusy(false);
     }
@@ -76,10 +80,13 @@ export default function ProfileScreen() {
   const handleSubscriptionChange = async (tier: SubscriptionTier) => {
     setBusy(true);
     setStatusMsg(null);
+    setErrorMsg(null);
     try {
       const updatedUser = await subscriptionService.purchaseTier(tier);
       setUser(updatedUser);
       setStatusMsg(`Plan switched to ${TIER_CONFIG[tier].label} (${subscriptionService.providerName})`);
+    } catch (e: unknown) {
+      setErrorMsg(e instanceof Error ? e.message : 'Unable to switch subscription tier');
     } finally {
       setBusy(false);
     }
@@ -88,11 +95,14 @@ export default function ProfileScreen() {
   const handleReminderUpdate = async (enabled: boolean, timeHHMM: string) => {
     setBusy(true);
     setStatusMsg(null);
+    setErrorMsg(null);
     try {
       const res = await api.updateReminderSettings(user.id, enabled, timeHHMM);
       setUser(res.user);
       const notif = await scheduleDailyHabitReminder(enabled, timeHHMM, lang);
       setStatusMsg(notif.message);
+    } catch (e: unknown) {
+      setErrorMsg(e instanceof Error ? e.message : 'Unable to update reminder settings');
     } finally {
       setBusy(false);
     }
@@ -106,37 +116,80 @@ export default function ProfileScreen() {
 
   const handleSaveHabitPreferences = async () => {
     if (editPillars.length < MIN_SELECTED_PILLARS) {
-      setStatusMsg(`Select at least ${MIN_SELECTED_PILLARS} habit pillars.`);
+      setErrorMsg(`Select at least ${MIN_SELECTED_PILLARS} habit pillars.`);
       return;
     }
     setBusy(true);
     setStatusMsg(null);
+    setErrorMsg(null);
     try {
       const res = await api.updateHabitPreferences(editPillars, editTargets);
       setUser(res.user);
+      await loadLedger().catch(() => {});
       setStatusMsg(lang === 'de' ? 'Tagesziele gespeichert!' : 'Habit pillars & daily targets updated!');
+    } catch (e: unknown) {
+      setErrorMsg(e instanceof Error ? e.message : 'Unable to save habit preferences');
     } finally {
       setBusy(false);
     }
   };
 
   const handleTogglePermission = async (pillar: keyof typeof user.healthPermissions, value: boolean) => {
-    const next = { ...user.healthPermissions, [pillar]: value };
-    const res = await api.updateGdprPermissions(user.id, next);
-    setUser(res.user);
+    setErrorMsg(null);
+    try {
+      const next = { ...user.healthPermissions, [pillar]: value };
+      const res = await api.updateGdprPermissions(user.id, next);
+      setUser(res.user);
+    } catch (e: unknown) {
+      setErrorMsg(e instanceof Error ? e.message : 'Unable to update health permission');
+    }
   };
 
   const handleExport = async () => {
-    const data = await api.exportGdprData();
-    setExportPreview(JSON.stringify(data, null, 2).slice(0, 1200));
+    setBusy(true);
+    setErrorMsg(null);
+    try {
+      const data = await api.exportGdprData();
+      setExportFullJson(JSON.stringify(data, null, 2));
+    } catch (e: unknown) {
+      setErrorMsg(e instanceof Error ? e.message : 'Unable to export GDPR data');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleDownloadExportJson = () => {
+    if (!exportFullJson || Platform.OS !== 'web' || typeof document === 'undefined') return;
+    const blob = new Blob([exportFullJson], { type: 'application/json;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = `getit-gdpr-export-${new Date().toISOString().slice(0, 10)}.json`;
+    link.click();
+    URL.revokeObjectURL(url);
+  };
+
+  const handleCopyExportJson = async () => {
+    if (!exportFullJson || Platform.OS !== 'web' || typeof navigator === 'undefined' || !navigator.clipboard) {
+      return;
+    }
+    try {
+      await navigator.clipboard.writeText(exportFullJson);
+      setStatusMsg(lang === 'de' ? 'Vollständiger DSGVO-Export kopiert!' : 'Full GDPR JSON copied to clipboard!');
+    } catch (e: unknown) {
+      setErrorMsg(e instanceof Error ? e.message : 'Clipboard copy failed');
+    }
   };
 
   const handleDelete = async () => {
     setBusy(true);
+    setErrorMsg(null);
     try {
       await api.deleteAccount();
       await logout();
       router.replace('/(auth)/welcome');
+    } catch (e: unknown) {
+      setErrorMsg(e instanceof Error ? e.message : 'Unable to delete account');
     } finally {
       setBusy(false);
     }
@@ -170,6 +223,12 @@ export default function ProfileScreen() {
         {statusMsg && (
           <View style={{ backgroundColor: COLORS.lime, padding: 12, borderRadius: 14 }}>
             <Text style={{ color: COLORS.dark, fontWeight: '800', fontSize: 13 }}>{statusMsg}</Text>
+          </View>
+        )}
+
+        {errorMsg && (
+          <View style={{ backgroundColor: '#FEE2E2', padding: 12, borderRadius: 14 }}>
+            <Text style={{ color: '#B91C1C', fontWeight: '700', fontSize: 13 }}>{errorMsg}</Text>
           </View>
         )}
 
@@ -431,17 +490,34 @@ export default function ProfileScreen() {
               />
             </View>
           ))}
-          <Button title={t('exportData')} onPress={handleExport} variant="outline" />
+          <Button title={t('exportData')} onPress={handleExport} loading={busy} variant="outline" />
           <Button
             title={lang === 'de' ? 'Impressum & Datenschutz (DSGVO)' : 'Privacy Policy & Impressum'}
             onPress={() => router.push('/legal')}
             variant="outline"
           />
-          {exportPreview && (
-            <View style={{ backgroundColor: '#F6F7F4', padding: 10, borderRadius: 12 }}>
+          {exportFullJson && (
+            <View style={{ backgroundColor: '#F6F7F4', padding: 12, borderRadius: 12, gap: 8 }}>
               <Text style={{ fontSize: 11, fontFamily: 'monospace', color: COLORS.dark }}>
-                {exportPreview}
+                {exportFullJson.slice(0, 1200)}
+                {exportFullJson.length > 1200
+                  ? `\n... (${exportFullJson.length.toLocaleString()} bytes total)`
+                  : ''}
               </Text>
+              {Platform.OS === 'web' && (
+                <View style={{ flexDirection: 'row', gap: 8, flexWrap: 'wrap' }}>
+                  <Button
+                    title={lang === 'de' ? 'JSON herunterladen' : 'Download JSON'}
+                    onPress={handleDownloadExportJson}
+                    variant="lime"
+                  />
+                  <Button
+                    title={lang === 'de' ? 'Vollständiges JSON kopieren' : 'Copy Full JSON'}
+                    onPress={handleCopyExportJson}
+                    variant="outline"
+                  />
+                </View>
+              )}
             </View>
           )}
           {!confirmDelete ? (

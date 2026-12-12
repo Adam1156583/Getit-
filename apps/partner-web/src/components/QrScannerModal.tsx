@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { Html5Qrcode } from 'html5-qrcode';
 import { Camera, X } from 'lucide-react';
 
@@ -10,31 +10,48 @@ interface QrScannerModalProps {
 
 export function QrScannerModal({ open, onClose, onScan }: QrScannerModalProps) {
   const [cameraError, setCameraError] = useState<string | null>(null);
+  const onCloseRef = useRef(onClose);
+  const onScanRef = useRef(onScan);
+
+  useEffect(() => {
+    onCloseRef.current = onClose;
+    onScanRef.current = onScan;
+  }, [onClose, onScan]);
 
   useEffect(() => {
     if (!open) return;
     setCameraError(null);
     const scanner = new Html5Qrcode('getit-qr-reader');
-    let stopped = false;
+    let cancelled = false;
+    let started = false;
 
     scanner
       .start(
         { facingMode: 'environment' },
         { fps: 10, qrbox: { width: 240, height: 240 } },
         (decodedText) => {
-          if (stopped) return;
-          stopped = true;
+          if (cancelled) return;
+          cancelled = true;
+          started = false;
           scanner
             .stop()
             .catch(() => {})
             .finally(() => {
-              onScan(decodedText);
-              onClose();
+              onScanRef.current(decodedText);
+              onCloseRef.current();
             });
         },
         () => {}
       )
+      .then(() => {
+        if (cancelled) {
+          scanner.stop().catch(() => {});
+          return;
+        }
+        started = true;
+      })
       .catch((err) => {
+        if (cancelled) return;
         setCameraError(
           err instanceof Error
             ? err.message
@@ -43,12 +60,13 @@ export function QrScannerModal({ open, onClose, onScan }: QrScannerModalProps) {
       });
 
     return () => {
-      if (!stopped) {
-        stopped = true;
+      cancelled = true;
+      if (started) {
+        started = false;
         scanner.stop().catch(() => {});
       }
     };
-  }, [open, onClose, onScan]);
+  }, [open]);
 
   if (!open) return null;
 

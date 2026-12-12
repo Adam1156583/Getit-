@@ -27,7 +27,12 @@ export function AuthGate({ lang, onToggleLang }: AuthGateProps) {
 
     try {
       if (mode === 'forgot') {
-        const { error: err } = await supabase.auth.resetPasswordForEmail(email.trim().toLowerCase());
+        const { error: err } = await supabase.auth.resetPasswordForEmail(
+          email.trim().toLowerCase(),
+          {
+            redirectTo: window.location.origin,
+          }
+        );
         if (err) throw err;
         setInfo(
           lang === 'de'
@@ -246,10 +251,28 @@ export function AuthGate({ lang, onToggleLang }: AuthGateProps) {
           {mode === 'login' && (
             <button
               type="button"
-              onClick={() => setMode('forgot')}
+              onClick={() => {
+                setError(null);
+                setInfo(null);
+                setMode('forgot');
+              }}
               className="w-full text-center text-xs font-bold text-muted hover:text-dark"
             >
               {lang === 'de' ? 'Passwort vergessen?' : 'Forgot password?'}
+            </button>
+          )}
+
+          {mode === 'forgot' && (
+            <button
+              type="button"
+              onClick={() => {
+                setError(null);
+                setInfo(null);
+                setMode('login');
+              }}
+              className="w-full text-center text-xs font-bold text-muted hover:text-dark"
+            >
+              {lang === 'de' ? 'Zurück zur Anmeldung' : 'Back to Sign In'}
             </button>
           )}
         </form>

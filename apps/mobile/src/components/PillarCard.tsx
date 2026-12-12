@@ -42,6 +42,8 @@ export function PillarCard({
   const { lang, t } = useLanguage();
   const meta = PILLAR_LABELS[lang][log.pillar];
 
+  const underCapMins = Math.max(30, Math.min(150, Math.floor(log.targetValue)));
+
   const progress =
     log.pillar === 'screen_time'
       ? log.currentValue === 0
@@ -140,8 +142,17 @@ export function PillarCard({
 
       {log.pillar === 'sleep' && (
         <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
-          <ActionChip label="Log 7.5 hrs" onPress={() => onAdjustSleep(7.5)} disabled={busy} primary />
-          <ActionChip label="Log 8.0 hrs" onPress={() => onAdjustSleep(8)} disabled={busy} />
+          <ActionChip
+            label={lang === 'de' ? '7,5 Std. loggen' : 'Log 7.5 hrs'}
+            onPress={() => onAdjustSleep(7.5)}
+            disabled={busy}
+            primary
+          />
+          <ActionChip
+            label={lang === 'de' ? '8,0 Std. loggen' : 'Log 8.0 hrs'}
+            onPress={() => onAdjustSleep(8)}
+            disabled={busy}
+          />
           <ActionChip label={t('syncHealthKit')} onPress={() => onSyncProvider('apple')} disabled={busy} />
         </View>
       )}
@@ -154,7 +165,16 @@ export function PillarCard({
               : 'DE youth avg: ~240 min/day — stay under your daily digital-detox cap!'}
           </Text>
           <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
-            <ActionChip label="Log 150 min (Under Cap)" onPress={() => onLogScreenTime(150)} disabled={busy} primary />
+            <ActionChip
+              label={
+                lang === 'de'
+                  ? `${underCapMins} Min. loggen (unter Limit)`
+                  : `Log ${underCapMins} min (Under Cap)`
+              }
+              onPress={() => onLogScreenTime(underCapMins)}
+              disabled={busy}
+              primary
+            />
             <ActionChip label={t('syncHealthConnect')} onPress={() => onSyncProvider('google')} disabled={busy} />
           </View>
         </View>

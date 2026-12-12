@@ -1,7 +1,7 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useState } from 'react';
 import { Pressable, RefreshControl, ScrollView, Text, TextInput, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { Redirect } from 'expo-router';
+import { Redirect, useFocusEffect } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { ClubEvent, RunningClub, WeeklyBattle } from '@getit/shared';
 import { Button } from '../../src/components/Button';
@@ -14,7 +14,7 @@ import { COLORS } from '../../src/theme/tokens';
 
 export default function ClubsScreen() {
   const { token, user, setUser } = useAuth();
-  const { t } = useLanguage();
+  const { lang, t } = useLanguage();
 
   const [clubs, setClubs] = useState<RunningClub[]>([]);
   const [events, setEvents] = useState<ClubEvent[]>([]);
@@ -26,9 +26,10 @@ export default function ClubsScreen() {
   const [institution, setInstitution] = useState('');
   const [description, setDescription] = useState('');
   const [busy, setBusy] = useState(false);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
   const loadData = useCallback(async () => {
-    if (!user) return;
+    if (!user?.id) return;
     const [clubsRes, battlesRes] = await Promise.all([
       api.getClubs(user.id),
       api.getBattles(),
@@ -36,11 +37,16 @@ export default function ClubsScreen() {
     setClubs(clubsRes.clubs);
     setEvents(clubsRes.events);
     setBattles(battlesRes.battles);
-  }, [user]);
+    setErrorMsg(null);
+  }, [user?.id]);
 
-  useEffect(() => {
-    loadData().catch(() => {});
-  }, [loadData]);
+  useFocusEffect(
+    useCallback(() => {
+      loadData().catch((err: unknown) => {
+        setErrorMsg(err instanceof Error ? err.message : 'Unable to load running clubs');
+      });
+    }, [loadData])
+  );
 
   if (!user || !token) {
     return <Redirect href="/(auth)/welcome" />;
@@ -48,8 +54,11 @@ export default function ClubsScreen() {
 
   const handleRefresh = async () => {
     setRefreshing(true);
+    setErrorMsg(null);
     try {
       await loadData();
+    } catch (err: unknown) {
+      setErrorMsg(err instanceof Error ? err.message : 'Unable to refresh clubs');
     } finally {
       setRefreshing(false);
     }
@@ -57,10 +66,13 @@ export default function ClubsScreen() {
 
   const handleJoin = async (clubId: string) => {
     setBusy(true);
+    setErrorMsg(null);
     try {
       const res = await api.joinClub(clubId, user.id);
       setUser(res.user);
       setClubs(res.clubs);
+    } catch (err: unknown) {
+      setErrorMsg(err instanceof Error ? err.message : 'Unable to join running club');
     } finally {
       setBusy(false);
     }
@@ -68,17 +80,28 @@ export default function ClubsScreen() {
 
   const handleRsvp = async (eventId: string) => {
     setBusy(true);
+    setErrorMsg(null);
     try {
       const res = await api.toggleEventRsvp(eventId);
       setEvents((prev) => prev.map((e) => (e.id === eventId ? res.event : e)));
+    } catch (err: unknown) {
+      setErrorMsg(err instanceof Error ? err.message : 'Unable to update RSVP');
     } finally {
       setBusy(false);
     }
   };
 
   const handleCreateClub = async () => {
-    if (!clubName.trim() || !institution.trim() || !description.trim()) return;
+    if (!clubName.trim() || !institution.trim() || !description.trim()) {
+      setErrorMsg(
+        lang === 'de'
+          ? 'Bitte Clubnamen, Hochschule/Schule und Beschreibung ausfüllen.'
+          : 'Please fill in club name, university/school, and description.'
+      );
+      return;
+    }
     setBusy(true);
+    setErrorMsg(null);
     try {
       const res = await api.createClub({
         name: clubName.trim(),
@@ -92,6 +115,8 @@ export default function ClubsScreen() {
       setInstitution('');
       setDescription('');
       await loadData();
+    } catch (err: unknown) {
+      setErrorMsg(err instanceof Error ? err.message : 'Unable to create running club');
     } finally {
       setBusy(false);
     }
@@ -122,6 +147,12 @@ export default function ClubsScreen() {
             </Text>
           </Pressable>
         </View>
+
+        {errorMsg && (
+          <View style={{ backgroundColor: '#FEE2E2', padding: 12, borderRadius: 14 }}>
+            <Text style={{ color: '#B91C1C', fontWeight: '700', fontSize: 13 }}>{errorMsg}</Text>
+          </View>
+        )}
 
         {showCreate && (
           <Card style={{ gap: 10 }}>

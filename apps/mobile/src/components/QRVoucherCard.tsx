@@ -1,7 +1,8 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { Platform, Pressable, Text, View } from 'react-native';
 import QRCode from 'react-native-qrcode-svg';
 import { Voucher } from '@getit/shared';
+import { useLanguage } from '../context/LanguageContext';
 import { COLORS } from '../theme/tokens';
 import { Card } from './Card';
 import { LimeBadge } from './LimeBadge';
@@ -21,8 +22,16 @@ function formatCountdown(expiresAtIso: string, nowMs: number): string {
 }
 
 export function QRVoucherCard({ voucher }: QRVoucherCardProps) {
+  const { lang } = useLanguage();
   const [nowMs, setNowMs] = useState(Date.now());
   const [copied, setCopied] = useState(false);
+  const copyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (copyTimerRef.current) clearTimeout(copyTimerRef.current);
+    };
+  }, []);
 
   useEffect(() => {
     if (voucher.status !== 'active') return;
@@ -35,7 +44,8 @@ export function QRVoucherCard({ voucher }: QRVoucherCardProps) {
       await navigator.clipboard.writeText(voucher.code).catch(() => {});
     }
     setCopied(true);
-    setTimeout(() => setCopied(false), 2000);
+    if (copyTimerRef.current) clearTimeout(copyTimerRef.current);
+    copyTimerRef.current = setTimeout(() => setCopied(false), 2000);
   };
 
   const badgeVariant =
@@ -87,14 +97,20 @@ export function QRVoucherCard({ voucher }: QRVoucherCardProps) {
           {voucher.code}
         </Text>
         <Text style={{ fontSize: 11, color: COLORS.sage, fontWeight: '700', marginTop: 2 }}>
-          {copied ? 'Copied to clipboard!' : 'Tap code to copy'}
+          {copied
+            ? lang === 'de'
+              ? 'In die Zwischenablage kopiert!'
+              : 'Copied to clipboard!'
+            : lang === 'de'
+              ? 'Zum Kopieren antippen'
+              : 'Tap code to copy'}
         </Text>
       </Pressable>
 
       {voucher.status === 'active' ? (
         <View style={{ alignItems: 'center' }}>
           <Text style={{ fontSize: 11, fontWeight: '700', color: COLORS.textSecondary }}>
-            EXPIRES IN
+            {lang === 'de' ? 'GÜLTIG FÜR' : 'EXPIRES IN'}
           </Text>
           <Text style={{ fontSize: 22, fontWeight: '900', color: COLORS.dark, fontVariant: ['tabular-nums'] }}>
             {formatCountdown(voucher.expiresAt, nowMs)}
@@ -103,8 +119,12 @@ export function QRVoucherCard({ voucher }: QRVoucherCardProps) {
       ) : (
         <Text style={{ fontSize: 13, fontWeight: '700', color: COLORS.sage }}>
           {voucher.status === 'redeemed' && voucher.redeemedAt
-            ? `Redeemed on ${new Date(voucher.redeemedAt).toLocaleString()}`
-            : 'Expired'}
+            ? lang === 'de'
+              ? `Eingelöst am ${new Date(voucher.redeemedAt).toLocaleString()}`
+              : `Redeemed on ${new Date(voucher.redeemedAt).toLocaleString()}`
+            : lang === 'de'
+              ? 'Abgelaufen'
+              : 'Expired'}
         </Text>
       )}
     </Card>

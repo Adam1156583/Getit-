@@ -1,7 +1,7 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Pressable, RefreshControl, ScrollView, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { Redirect, useRouter } from 'expo-router';
+import { Redirect, useFocusEffect, useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { DailyHabitLog, SponsoredChallengeWithState } from '@getit/shared';
 import { AdBanner } from '../../src/components/AdBanner';
@@ -26,6 +26,14 @@ export default function HomeScreen() {
   const [busy, setBusy] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
   const [bannerMsg, setBannerMsg] = useState<string | null>(null);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const toastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
+    };
+  }, []);
 
   const loadToday = useCallback(async () => {
     if (!token) return;
@@ -36,11 +44,16 @@ export default function HomeScreen() {
     setLogs(habitRes.logs);
     setUser(habitRes.user);
     setChallenges(chalRes.challenges);
+    setErrorMsg(null);
   }, [token, setUser]);
 
-  useEffect(() => {
-    loadToday().catch(() => {});
-  }, [loadToday]);
+  useFocusEffect(
+    useCallback(() => {
+      loadToday().catch((err: unknown) => {
+        setErrorMsg(err instanceof Error ? err.message : 'Unable to load daily habits');
+      });
+    }, [loadToday])
+  );
 
   if (!user || !token) {
     return <Redirect href="/(auth)/welcome" />;
@@ -51,8 +64,11 @@ export default function HomeScreen() {
 
   const handleRefresh = async () => {
     setRefreshing(true);
+    setErrorMsg(null);
     try {
       await loadToday();
+    } catch (err: unknown) {
+      setErrorMsg(err instanceof Error ? err.message : 'Unable to refresh daily habits');
     } finally {
       setRefreshing(false);
     }
@@ -60,13 +76,19 @@ export default function HomeScreen() {
 
   const showRewardToast = (points: number) => {
     if (points > 0) {
-      setBannerMsg(`+${points} pts earned! Keep your streak going.`);
-      setTimeout(() => setBannerMsg(null), 3500);
+      setBannerMsg(
+        lang === 'de'
+          ? `+${points} Punkte erhalten! Bleib an deiner Serie dran.`
+          : `+${points} pts earned! Keep your streak going.`
+      );
+      if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
+      toastTimerRef.current = setTimeout(() => setBannerMsg(null), 3500);
     }
   };
 
   const handleAddSteps = async () => {
     setBusy(true);
+    setErrorMsg(null);
     try {
       const res = await api.syncHabit({
         pillar: 'movement',
@@ -78,6 +100,8 @@ export default function HomeScreen() {
       setUser(res.user);
       showRewardToast(res.pointsEarned);
       api.getActiveChallenges().then((c) => setChallenges(c.challenges)).catch(() => {});
+    } catch (err: unknown) {
+      setErrorMsg(err instanceof Error ? err.message : 'Unable to update steps');
     } finally {
       setBusy(false);
     }
@@ -85,6 +109,7 @@ export default function HomeScreen() {
 
   const handleSyncProvider = async (pillar: 'movement' | 'sleep' | 'screen_time', platform: 'apple' | 'google') => {
     setBusy(true);
+    setErrorMsg(null);
     try {
       const provider = new MockHealthProvider(platform);
       const snap = await provider.readDailySnapshot();
@@ -104,6 +129,8 @@ export default function HomeScreen() {
       setUser(res.user);
       showRewardToast(res.pointsEarned);
       api.getActiveChallenges().then((c) => setChallenges(c.challenges)).catch(() => {});
+    } catch (err: unknown) {
+      setErrorMsg(err instanceof Error ? err.message : 'Unable to sync health data');
     } finally {
       setBusy(false);
     }
@@ -116,6 +143,7 @@ export default function HomeScreen() {
       ? existing.filter((i) => i !== itemId)
       : [...existing, itemId];
     setBusy(true);
+    setErrorMsg(null);
     try {
       const res = await api.checkinHabit({
         pillar: 'nutrition',
@@ -125,6 +153,8 @@ export default function HomeScreen() {
       setUser(res.user);
       showRewardToast(res.pointsEarned);
       api.getActiveChallenges().then((c) => setChallenges(c.challenges)).catch(() => {});
+    } catch (err: unknown) {
+      setErrorMsg(err instanceof Error ? err.message : 'Unable to save nutrition check-in');
     } finally {
       setBusy(false);
     }
@@ -132,12 +162,15 @@ export default function HomeScreen() {
 
   const handleDirectCheckin = async (pillar: 'sleep' | 'screen_time', value: number) => {
     setBusy(true);
+    setErrorMsg(null);
     try {
       const res = await api.checkinHabit({ pillar, value });
       setLogs((prev) => prev.map((l) => (l.pillar === pillar ? res.log : l)));
       setUser(res.user);
       showRewardToast(res.pointsEarned);
       api.getActiveChallenges().then((c) => setChallenges(c.challenges)).catch(() => {});
+    } catch (err: unknown) {
+      setErrorMsg(err instanceof Error ? err.message : 'Unable to save habit check-in');
     } finally {
       setBusy(false);
     }
@@ -145,10 +178,13 @@ export default function HomeScreen() {
 
   const handleJoinChallenge = async (challengeId: string) => {
     setBusy(true);
+    setErrorMsg(null);
     try {
       await api.joinSponsoredChallenge(challengeId);
       const chalRes = await api.getActiveChallenges();
       setChallenges(chalRes.challenges);
+    } catch (err: unknown) {
+      setErrorMsg(err instanceof Error ? err.message : 'Unable to join challenge');
     } finally {
       setBusy(false);
     }
@@ -156,12 +192,15 @@ export default function HomeScreen() {
 
   const handleClaimChallenge = async (challengeId: string) => {
     setBusy(true);
+    setErrorMsg(null);
     try {
       const res = await api.claimSponsoredChallenge(challengeId);
       setUser(res.user);
       showRewardToast(res.bonusAwarded);
       const chalRes = await api.getActiveChallenges();
       setChallenges(chalRes.challenges);
+    } catch (err: unknown) {
+      setErrorMsg(err instanceof Error ? err.message : 'Unable to claim challenge bonus');
     } finally {
       setBusy(false);
     }
@@ -240,6 +279,12 @@ export default function HomeScreen() {
         {bannerMsg && (
           <View style={{ backgroundColor: COLORS.lime, padding: 12, borderRadius: 14 }}>
             <Text style={{ color: COLORS.dark, fontWeight: '800', fontSize: 13 }}>{bannerMsg}</Text>
+          </View>
+        )}
+
+        {errorMsg && (
+          <View style={{ backgroundColor: '#FEE2E2', padding: 12, borderRadius: 14 }}>
+            <Text style={{ color: '#B91C1C', fontWeight: '700', fontSize: 13 }}>{errorMsg}</Text>
           </View>
         )}
 

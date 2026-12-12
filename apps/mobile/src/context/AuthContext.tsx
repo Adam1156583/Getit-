@@ -1,4 +1,4 @@
-import React, { createContext, useContext, useEffect, useState } from 'react';
+import React, { createContext, useContext, useEffect, useRef, useState } from 'react';
 import { HabitPillar, HealthPermissions, PillarTargets, UserProfile } from '@getit/shared';
 import { supabase } from '../lib/supabase';
 import { api } from '../services/api';
@@ -36,8 +36,10 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [user, setUser] = useState<UserProfile | null>(null);
   const [loading, setLoading] = useState(true);
   const [passwordRecoveryMode, setPasswordRecoveryMode] = useState(false);
+  const mountedRef = useRef(true);
 
   const loadSessionProfile = async (accessToken: string | null, userId: string | null) => {
+    if (!mountedRef.current) return;
     if (!accessToken || !userId) {
       setToken(null);
       setUser(null);
@@ -46,13 +48,18 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     setToken(accessToken);
     try {
       const profile = await api.getProfile(userId);
-      setUser(profile);
+      if (mountedRef.current) {
+        setUser(profile);
+      }
     } catch {
-      setUser(null);
+      if (mountedRef.current) {
+        setUser(null);
+      }
     }
   };
 
   useEffect(() => {
+    mountedRef.current = true;
     let active = true;
     supabase.auth
       .getSession()
@@ -66,7 +73,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       });
 
     const { data: sub } = supabase.auth.onAuthStateChange((event, session) => {
-      if (event === 'PASSWORD_RECOVERY') {
+      if (event === 'PASSWORD_RECOVERY' && mountedRef.current) {
         setPasswordRecoveryMode(true);
       }
       loadSessionProfile(session?.access_token ?? null, session?.user?.id ?? null);
@@ -74,6 +81,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
     return () => {
       active = false;
+      mountedRef.current = false;
       sub.subscription.unsubscribe();
     };
   }, []);
@@ -133,7 +141,13 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   };
 
   const requestPasswordReset = async (email: string) => {
-    const { error } = await supabase.auth.resetPasswordForEmail(email.trim().toLowerCase());
+    const redirectTo =
+      typeof window !== 'undefined' && window.location?.origin
+        ? window.location.origin
+        : 'getit://reset-password';
+    const { error } = await supabase.auth.resetPasswordForEmail(email.trim().toLowerCase(), {
+      redirectTo,
+    });
     if (error) throw new Error(error.message);
   };
 

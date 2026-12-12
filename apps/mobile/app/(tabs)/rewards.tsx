@@ -1,7 +1,7 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useState } from 'react';
 import { Pressable, RefreshControl, ScrollView, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { Redirect, useRouter } from 'expo-router';
+import { Redirect, useFocusEffect, useRouter } from 'expo-router';
 import {
   CommunityImpact,
   REWARD_CATEGORY_LABELS,
@@ -38,9 +38,10 @@ export default function RewardsScreen() {
   const [refreshing, setRefreshing] = useState(false);
   const [busyId, setBusyId] = useState<string | null>(null);
   const [feedback, setFeedback] = useState<string | null>(null);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
   const loadAll = useCallback(async () => {
-    if (!user) return;
+    if (!user?.id) return;
     const [rewRes, vchRes, impRes] = await Promise.all([
       api.getRewards(category),
       api.getMyVouchers(user.id),
@@ -49,11 +50,16 @@ export default function RewardsScreen() {
     setRewards(rewRes.rewards);
     setVouchers(vchRes.vouchers);
     setImpact(impRes.impact);
-  }, [user, category]);
+    setErrorMsg(null);
+  }, [user?.id, category]);
 
-  useEffect(() => {
-    loadAll().catch(() => {});
-  }, [loadAll]);
+  useFocusEffect(
+    useCallback(() => {
+      loadAll().catch((err: unknown) => {
+        setErrorMsg(err instanceof Error ? err.message : 'Unable to load rewards');
+      });
+    }, [loadAll])
+  );
 
   if (!user || !token) {
     return <Redirect href="/(auth)/welcome" />;
@@ -61,8 +67,11 @@ export default function RewardsScreen() {
 
   const handleRefresh = async () => {
     setRefreshing(true);
+    setErrorMsg(null);
     try {
       await loadAll();
+    } catch (err: unknown) {
+      setErrorMsg(err instanceof Error ? err.message : 'Unable to refresh rewards');
     } finally {
       setRefreshing(false);
     }
@@ -71,6 +80,7 @@ export default function RewardsScreen() {
   const handleRedeem = async (reward: Reward) => {
     setBusyId(reward.id);
     setFeedback(null);
+    setErrorMsg(null);
     try {
       const res = await api.redeemReward(reward.id);
       setUser(res.user);
@@ -81,7 +91,7 @@ export default function RewardsScreen() {
         router.push(`/voucher/${res.voucher.id}`);
       }
     } catch (e: unknown) {
-      setFeedback(e instanceof Error ? e.message : 'Unable to redeem reward');
+      setErrorMsg(e instanceof Error ? e.message : 'Unable to redeem reward');
     } finally {
       setBusyId(null);
     }
@@ -133,6 +143,12 @@ export default function RewardsScreen() {
         {feedback && (
           <View style={{ backgroundColor: COLORS.lime, padding: 12, borderRadius: 14 }}>
             <Text style={{ color: COLORS.dark, fontWeight: '800', fontSize: 13 }}>{feedback}</Text>
+          </View>
+        )}
+
+        {errorMsg && (
+          <View style={{ backgroundColor: '#FEE2E2', padding: 12, borderRadius: 14 }}>
+            <Text style={{ color: '#B91C1C', fontWeight: '700', fontSize: 13 }}>{errorMsg}</Text>
           </View>
         )}
 
