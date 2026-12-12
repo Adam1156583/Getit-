@@ -19,6 +19,6 @@
     "build:landing": "npm run build --workspace=@getit/landing",
     "build:shared": "npm run build --workspace=@getit/shared",
     "typecheck": "npm run typecheck --workspace=@getit/shared && npm run typecheck --workspace=@getit/api && npm run typecheck --workspace=@getit/mobile && npm run typecheck --workspace=@getit/partner-web && npm run typecheck --workspace=@getit/landing",
-    "test": "npm test --workspace=@getit/api"
+    "test": "npm test --workspace=@getit/shared && npm test --workspace=@getit/api"
   }
 }

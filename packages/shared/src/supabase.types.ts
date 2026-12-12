@@ -14,6 +14,46 @@ export type Database = {
   }
   public: {
     Tables: {
+      challenge_participations: {
+        Row: {
+          challenge_id: string
+          completed: boolean
+          completed_at: string | null
+          joined_at: string
+          user_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          challenge_id: string
+          completed?: boolean
+          completed_at?: string | null
+          joined_at?: string
+          user_id: string
+        }
+        Update: {
+          challenge_id?: string
+          completed?: boolean
+          completed_at?: string | null
+          joined_at?: string
+          user_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "challenge_participations_challenge_id_fkey"
+            columns: ["challenge_id"]
+            isOneToOne: false
+            referencedRelation: "sponsored_challenges"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "challenge_participations_user_id_fkey"
+            columns: ["user_id"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       club_event_rsvps: {
         Row: {
           created_at: string
@@ -631,6 +671,10 @@ export type Database = {
         Args: { p_checked_items?: string[]; p_pillar: string; p_value?: number }
         Returns: Json
       }
+      claim_sponsored_challenge: {
+        Args: { p_challenge_id: string }
+        Returns: Json
+      }
       complete_onboarding: {
         Args: { p_pillars: string[]; p_targets?: Json }
         Returns: {
@@ -675,6 +719,7 @@ export type Database = {
         Returns: Json
       }
       export_gdpr_data: { Args: Record<PropertyKey, never>; Returns: Json }
+      get_active_challenges: { Args: Record<PropertyKey, never>; Returns: Json }
       get_community_impact: { Args: Record<PropertyKey, never>; Returns: Json }
       get_today_habits: { Args: Record<PropertyKey, never>; Returns: Json }
       get_waitlist_count: { Args: Record<PropertyKey, never>; Returns: number }
@@ -711,6 +756,10 @@ export type Database = {
           isOneToOne: true
           isSetofReturn: false
         }
+      }
+      join_sponsored_challenge: {
+        Args: { p_challenge_id: string }
+        Returns: Json
       }
       partner_claim_demo_partner: {
         Args: { p_partner_id: string }
@@ -825,6 +874,40 @@ export type Database = {
         Returns: Json
       }
       toggle_event_rsvp: { Args: { p_event_id: string }; Returns: Json }
+      update_habit_preferences: {
+        Args: { p_pillars: string[]; p_targets: Json }
+        Returns: {
+          ad_free: boolean
+          age_verified_16_plus: boolean
+          club_id: string | null
+          created_at: string
+          daily_reminder_enabled: boolean
+          daily_reminder_time: string
+          date_of_birth: string
+          display_name: string
+          email: string
+          eu_region: string
+          gdpr_consent_at: string
+          health_permissions: NonNullable<Json>
+          id: string
+          last_completed_date: string | null
+          longest_streak: number
+          onboarding_completed: boolean
+          pillar_targets: NonNullable<Json>
+          points_balance: number
+          role: string
+          selected_pillars: string[]
+          streak_count: number
+          streak_freezes_remaining: number
+          tier: string
+        }
+        SetofOptions: {
+          from: "*"
+          to: "profiles"
+          isOneToOne: true
+          isSetofReturn: false
+        }
+      }
       update_selected_pillars: {
         Args: { p_pillars: string[] }
         Returns: {

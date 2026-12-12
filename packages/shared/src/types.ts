@@ -183,6 +183,12 @@ export interface SponsoredChallenge {
   active: boolean;
 }
 
+export interface SponsoredChallengeWithState extends SponsoredChallenge {
+  joined: boolean;
+  completed: boolean;
+  eligibleToClaim: boolean;
+}
+
 export interface CommunityImpact {
   freshFoodVouchersRedeemed: number;
   totalPointsDonated: number;
