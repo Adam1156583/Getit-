@@ -1,0 +1,143 @@
+import React, { useState } from 'react';
+import { Pressable, ScrollView, Text, TextInput, View } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
+import { useRouter } from 'expo-router';
+import { BrandLogo } from '../../src/components/BrandLogo';
+import { Button } from '../../src/components/Button';
+import { Card } from '../../src/components/Card';
+import { LimeBadge } from '../../src/components/LimeBadge';
+import { useAuth } from '../../src/context/AuthContext';
+import { useLanguage } from '../../src/context/LanguageContext';
+import { COLORS } from '../../src/theme/tokens';
+
+export default function WelcomeScreen() {
+  const router = useRouter();
+  const { demoLogin, login } = useAuth();
+  const { lang, toggleLang, t } = useLanguage();
+
+  const [showSignIn, setShowSignIn] = useState(false);
+  const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const handleDemoLogin = async () => {
+    setBusy(true);
+    setError(null);
+    try {
+      const u = await demoLogin();
+      router.replace(u.onboardingCompleted ? '/(tabs)' : '/(auth)/onboarding');
+    } catch (e: unknown) {
+      setError(e instanceof Error ? e.message : 'Unable to connect to getit! API');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleSignIn = async () => {
+    setBusy(true);
+    setError(null);
+    try {
+      const u = await login(email.trim(), password);
+      router.replace(u.onboardingCompleted ? '/(tabs)' : '/(auth)/onboarding');
+    } catch (e: unknown) {
+      setError(e instanceof Error ? e.message : 'Sign in failed');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <SafeAreaView style={{ flex: 1, backgroundColor: COLORS.canvas }}>
+      <ScrollView contentContainerStyle={{ padding: 20, gap: 18, maxWidth: 520, alignSelf: 'center', width: '100%' }}>
+        <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
+          <BrandLogo size="lg" />
+          <Pressable
+            onPress={toggleLang}
+            style={{ backgroundColor: COLORS.dark, paddingHorizontal: 12, paddingVertical: 6, borderRadius: 999 }}
+          >
+            <Text style={{ color: COLORS.lime, fontWeight: '700', fontSize: 12 }}>
+              {lang === 'en' ? 'EN / DE' : 'DE / EN'}
+            </Text>
+          </Pressable>
+        </View>
+
+        <Card variant="dark" style={{ gap: 12 }}>
+          <LimeBadge label={t('freeBadge')} />
+          <Text style={{ color: COLORS.textOnDark, fontSize: 28, fontWeight: '900', lineHeight: 34 }}>
+            {t('tagline')}
+          </Text>
+          <Text style={{ color: COLORS.sage, fontSize: 14, lineHeight: 20 }}>
+            {t('subTagline')}
+          </Text>
+          <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: 4 }}>
+            <LimeBadge label="1. Movement" variant="muted" />
+            <LimeBadge label="2. Nutrition" variant="muted" />
+            <LimeBadge label="3. Sleep" variant="muted" />
+            <LimeBadge label="4. Screen Time" variant="muted" />
+          </View>
+        </Card>
+
+        {error && (
+          <View style={{ backgroundColor: '#FEE2E2', padding: 12, borderRadius: 14 }}>
+            <Text style={{ color: COLORS.danger, fontSize: 13, fontWeight: '700' }}>{error}</Text>
+          </View>
+        )}
+
+        <Button
+          title={t('demoLogin')}
+          onPress={handleDemoLogin}
+          loading={busy}
+          variant="lime"
+        />
+
+        <Button
+          title={t('createAccount')}
+          onPress={() => router.push('/(auth)/register')}
+          variant="dark"
+        />
+
+        <Button
+          title={t('signIn')}
+          onPress={() => setShowSignIn((v) => !v)}
+          variant="outline"
+        />
+
+        {showSignIn && (
+          <Card style={{ gap: 12 }}>
+            <Text style={{ fontSize: 16, fontWeight: '800', color: COLORS.dark }}>
+              {t('welcomeBack')}
+            </Text>
+            <TextInput
+              value={email}
+              onChangeText={setEmail}
+              placeholder={t('email')}
+              autoCapitalize="none"
+              keyboardType="email-address"
+              style={inputStyle}
+            />
+            <TextInput
+              value={password}
+              onChangeText={setPassword}
+              placeholder={t('password')}
+              secureTextEntry
+              style={inputStyle}
+            />
+            <Button title={t('signIn')} onPress={handleSignIn} loading={busy} variant="lime" />
+          </Card>
+        )}
+      </ScrollView>
+    </SafeAreaView>
+  );
+}
+
+const inputStyle = {
+  backgroundColor: '#F6F7F4',
+  borderWidth: 1,
+  borderColor: '#E5E9E2',
+  borderRadius: 12,
+  paddingHorizontal: 14,
+  paddingVertical: 12,
+  fontSize: 15,
+  color: '#111C15',
+};

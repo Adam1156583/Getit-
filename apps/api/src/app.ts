@@ -2,6 +2,9 @@ import express, { Express } from 'express';
 import cors from 'cors';
 import { EU_STORAGE_REGION } from '@getit/shared';
 import { DbClient } from './db/client';
+import { createAuthRouter } from './routes/auth';
+import { createHabitsRouter } from './routes/habits';
+import { createGdprRouter } from './routes/gdpr';
 
 export function createApp(db: DbClient): Express {
   const app = express();
@@ -17,6 +20,10 @@ export function createApp(db: DbClient): Express {
       timestamp: new Date().toISOString(),
     });
   });
+
+  app.use('/api/auth', createAuthRouter(db));
+  app.use('/api/habits', createHabitsRouter(db));
+  app.use('/api/gdpr', createGdprRouter(db));
 
   return app;
 }

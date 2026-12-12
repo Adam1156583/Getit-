@@ -1,0 +1,200 @@
+import React from 'react';
+import { Pressable, Text, View } from 'react-native';
+import { Ionicons } from '@expo/vector-icons';
+import {
+  DailyHabitLog,
+  NUTRITION_CHALLENGE_ITEMS,
+  PILLAR_LABELS,
+  PILLAR_POINTS,
+} from '@getit/shared';
+import { useLanguage } from '../context/LanguageContext';
+import { COLORS } from '../theme/tokens';
+import { Card } from './Card';
+import { LimeBadge } from './LimeBadge';
+import { ProgressRing } from './ProgressRing';
+
+interface PillarCardProps {
+  log: DailyHabitLog;
+  busy?: boolean;
+  onAddSteps: () => void;
+  onSyncProvider: (provider: 'apple' | 'google') => void;
+  onToggleNutritionItem: (itemId: string) => void;
+  onAdjustSleep: (hours: number) => void;
+  onLogScreenTime: (minutes: number) => void;
+}
+
+const PILLAR_ICONS: Record<DailyHabitLog['pillar'], keyof typeof Ionicons.glyphMap> = {
+  movement: 'walk',
+  nutrition: 'nutrition',
+  sleep: 'moon',
+  screen_time: 'phone-portrait-outline',
+};
+
+export function PillarCard({
+  log,
+  busy = false,
+  onAddSteps,
+  onSyncProvider,
+  onToggleNutritionItem,
+  onAdjustSleep,
+  onLogScreenTime,
+}: PillarCardProps) {
+  const { lang, t } = useLanguage();
+  const meta = PILLAR_LABELS[lang][log.pillar];
+
+  const progress =
+    log.pillar === 'screen_time'
+      ? log.currentValue === 0
+        ? 0
+        : log.currentValue <= log.targetValue
+          ? 1
+          : Math.max(0.15, log.targetValue / log.currentValue)
+      : Math.min(1, log.currentValue / Math.max(1, log.targetValue));
+
+  return (
+    <Card style={{ gap: 12 }}>
+      <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 12 }}>
+        <View style={{ flex: 1, gap: 4 }}>
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+            <View
+              style={{
+                width: 32,
+                height: 32,
+                borderRadius: 10,
+                backgroundColor: log.completed ? COLORS.lime : '#EDF1E9',
+                alignItems: 'center',
+                justifyContent: 'center',
+              }}
+            >
+              <Ionicons name={PILLAR_ICONS[log.pillar]} size={18} color={COLORS.dark} />
+            </View>
+            <Text style={{ fontSize: 17, fontWeight: '800', color: COLORS.dark }}>{meta.title}</Text>
+            {log.completed ? (
+              <LimeBadge label={`+${PILLAR_POINTS[log.pillar]} pts`} variant="dark" />
+            ) : (
+              <LimeBadge label={`+${PILLAR_POINTS[log.pillar]} pts`} variant="muted" />
+            )}
+          </View>
+          <Text style={{ fontSize: 12, color: COLORS.textSecondary }}>{meta.subtitle}</Text>
+          <Text style={{ fontSize: 14, fontWeight: '700', color: COLORS.dark, marginTop: 2 }}>
+            {log.pillar === 'screen_time'
+              ? `${log.currentValue} / ≤${log.targetValue} ${log.unit}`
+              : `${log.currentValue} / ${log.targetValue} ${log.unit}`}
+          </Text>
+        </View>
+
+        <ProgressRing
+          progress={progress}
+          color={log.completed ? COLORS.success : COLORS.lime}
+          label={log.completed ? '✓' : `${Math.round(progress * 100)}%`}
+        />
+      </View>
+
+      {log.pillar === 'movement' && (
+        <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
+          <ActionChip label={t('addStepsDemo')} onPress={onAddSteps} disabled={busy} primary />
+          <ActionChip label={t('syncHealthKit')} onPress={() => onSyncProvider('apple')} disabled={busy} />
+          <ActionChip label={t('syncHealthConnect')} onPress={() => onSyncProvider('google')} disabled={busy} />
+        </View>
+      )}
+
+      {log.pillar === 'nutrition' && (
+        <View style={{ gap: 8 }}>
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+            <Ionicons name="sparkles" size={14} color={COLORS.sage} />
+            <Text style={{ fontSize: 11, fontWeight: '700', color: COLORS.sage }}>
+              {t('noCalorieBadge')}
+            </Text>
+          </View>
+          {NUTRITION_CHALLENGE_ITEMS.map((item) => {
+            const checked = (log.checkedItems ?? []).includes(item.id);
+            return (
+              <Pressable
+                key={item.id}
+                disabled={busy}
+                onPress={() => onToggleNutritionItem(item.id)}
+                style={{
+                  flexDirection: 'row',
+                  alignItems: 'center',
+                  gap: 10,
+                  backgroundColor: checked ? '#EEF8DC' : '#F6F7F4',
+                  padding: 10,
+                  borderRadius: 12,
+                  borderWidth: 1,
+                  borderColor: checked ? COLORS.lime : COLORS.border,
+                }}
+              >
+                <Ionicons
+                  name={checked ? 'checkbox' : 'square-outline'}
+                  size={20}
+                  color={COLORS.dark}
+                />
+                <Text style={{ flex: 1, fontSize: 13, fontWeight: '600', color: COLORS.dark }}>
+                  {lang === 'de' ? item.de : item.en}
+                </Text>
+              </Pressable>
+            );
+          })}
+        </View>
+      )}
+
+      {log.pillar === 'sleep' && (
+        <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
+          <ActionChip label="Log 7.5 hrs" onPress={() => onAdjustSleep(7.5)} disabled={busy} primary />
+          <ActionChip label="Log 8.0 hrs" onPress={() => onAdjustSleep(8)} disabled={busy} />
+          <ActionChip label={t('syncHealthKit')} onPress={() => onSyncProvider('apple')} disabled={busy} />
+        </View>
+      )}
+
+      {log.pillar === 'screen_time' && (
+        <View style={{ gap: 8 }}>
+          <Text style={{ fontSize: 11, color: COLORS.textSecondary }}>
+            {lang === 'de'
+              ? 'Ø Jugendzeit in DE: ~240 Min./Tag — bleib unter deinem Limit!'
+              : 'DE youth avg: ~240 min/day — stay under your daily digital-detox cap!'}
+          </Text>
+          <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
+            <ActionChip label="Log 150 min (Under Cap)" onPress={() => onLogScreenTime(150)} disabled={busy} primary />
+            <ActionChip label={t('syncHealthConnect')} onPress={() => onSyncProvider('google')} disabled={busy} />
+          </View>
+        </View>
+      )}
+    </Card>
+  );
+}
+
+function ActionChip({
+  label,
+  onPress,
+  disabled,
+  primary = false,
+}: {
+  label: string;
+  onPress: () => void;
+  disabled?: boolean;
+  primary?: boolean;
+}) {
+  return (
+    <Pressable
+      onPress={onPress}
+      disabled={disabled}
+      style={({ pressed }) => ({
+        backgroundColor: primary ? COLORS.dark : '#F0F3EC',
+        paddingHorizontal: 12,
+        paddingVertical: 8,
+        borderRadius: 999,
+        opacity: disabled ? 0.5 : pressed ? 0.8 : 1,
+      })}
+    >
+      <Text
+        style={{
+          color: primary ? COLORS.lime : COLORS.dark,
+          fontSize: 12,
+          fontWeight: '700',
+        }}
+      >
+        {label}
+      </Text>
+    </Pressable>
+  );
+}
