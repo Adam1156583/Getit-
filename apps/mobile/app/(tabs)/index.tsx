@@ -3,13 +3,21 @@ import { Pressable, RefreshControl, ScrollView, Text, View } from 'react-native'
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Redirect, useFocusEffect, useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
-import { DailyHabitLog, SponsoredChallengeWithState, WeeklyHabitSummary } from '@getit/shared';
+import {
+  DailyHabitLog,
+  STREAK_MILESTONE_BONUS,
+  STREAK_MILESTONE_INTERVAL,
+  SponsoredChallengeWithState,
+  WeeklyHabitSummary,
+  getTimeOfDayGreeting,
+} from '@getit/shared';
 import { AdBanner } from '../../src/components/AdBanner';
 import { BrandLogo } from '../../src/components/BrandLogo';
 import { Button } from '../../src/components/Button';
 import { Card } from '../../src/components/Card';
 import { LimeBadge } from '../../src/components/LimeBadge';
 import { PillarCard } from '../../src/components/PillarCard';
+import { SkeletonCard } from '../../src/components/SkeletonCard';
 import { useAuth } from '../../src/context/AuthContext';
 import { useLanguage } from '../../src/context/LanguageContext';
 import { MockHealthProvider } from '../../src/providers/HealthDataProvider';
@@ -24,6 +32,7 @@ export default function HomeScreen() {
   const [logs, setLogs] = useState<DailyHabitLog[]>([]);
   const [challenges, setChallenges] = useState<SponsoredChallengeWithState[]>([]);
   const [weeklySummary, setWeeklySummary] = useState<WeeklyHabitSummary | null>(null);
+  const [initialLoading, setInitialLoading] = useState(true);
   const [busy, setBusy] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
   const [bannerMsg, setBannerMsg] = useState<string | null>(null);
@@ -48,11 +57,13 @@ export default function HomeScreen() {
     setChallenges(chalRes.challenges);
     setWeeklySummary(summaryRes);
     setErrorMsg(null);
+    setInitialLoading(false);
   }, [token, setUser]);
 
   useFocusEffect(
     useCallback(() => {
       loadToday().catch((err: unknown) => {
+        setInitialLoading(false);
         setErrorMsg(err instanceof Error ? err.message : 'Unable to load daily habits');
       });
     }, [loadToday])
@@ -214,6 +225,14 @@ export default function HomeScreen() {
   };
 
   const completedCount = logs.filter((l) => l.completed).length;
+  const allTodayDone = logs.length > 0 && completedCount === logs.length;
+  const milestoneRemainder = user.streakCount % STREAK_MILESTONE_INTERVAL;
+  const milestoneStep =
+    user.streakCount > 0 && milestoneRemainder === 0
+      ? STREAK_MILESTONE_INTERVAL
+      : milestoneRemainder;
+  const milestonePct = Math.round((milestoneStep / STREAK_MILESTONE_INTERVAL) * 100);
+  const greeting = getTimeOfDayGreeting(lang);
 
   return (
     <SafeAreaView style={{ flex: 1, backgroundColor: COLORS.canvas }}>
@@ -226,7 +245,7 @@ export default function HomeScreen() {
           <View>
             <BrandLogo size="md" />
             <Text style={{ fontSize: 12, color: COLORS.textSecondary, fontWeight: '600' }}>
-              Hi {user.displayName} • EU-GDPR ({user.euRegion})
+              {greeting}, {user.displayName} • EU-GDPR ({user.euRegion})
             </Text>
           </View>
           <Pressable
@@ -281,7 +300,45 @@ export default function HomeScreen() {
               variant="lime"
             />
           </View>
+
+          <View style={{ gap: 6 }}>
+            <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
+              <Text style={{ color: COLORS.sage, fontSize: 11, fontWeight: '700' }}>
+                {lang === 'de'
+                  ? `Serien-Meilenstein (${milestoneStep}/${STREAK_MILESTONE_INTERVAL} Tage)`
+                  : `Streak Milestone (Day ${milestoneStep}/${STREAK_MILESTONE_INTERVAL})`}
+              </Text>
+              <Text style={{ color: COLORS.lime, fontSize: 11, fontWeight: '800' }}>
+                +{STREAK_MILESTONE_BONUS} pts bonus
+              </Text>
+            </View>
+            <View style={{ height: 8, borderRadius: 999, backgroundColor: '#1D2E23', overflow: 'hidden' }}>
+              <View style={{ height: '100%', width: `${milestonePct}%`, backgroundColor: COLORS.lime, borderRadius: 999 }} />
+            </View>
+          </View>
         </Card>
+
+        {allTodayDone && (
+          <View
+            style={{
+              backgroundColor: '#EEF8DC',
+              borderWidth: 1,
+              borderColor: COLORS.lime,
+              padding: 12,
+              borderRadius: 16,
+              flexDirection: 'row',
+              alignItems: 'center',
+              gap: 10,
+            }}
+          >
+            <Ionicons name="trophy" size={20} color={COLORS.dark} />
+            <Text style={{ flex: 1, color: COLORS.dark, fontWeight: '800', fontSize: 13 }}>
+              {lang === 'de'
+                ? 'Alle heutigen Ziele geschafft! Schau bei den Prämien oder Challenges vorbei.'
+                : 'All daily goals completed! Check Marketplace rewards or Sponsored Challenges.'}
+            </Text>
+          </View>
+        )}
 
         {bannerMsg && (
           <View style={{ backgroundColor: COLORS.lime, padding: 12, borderRadius: 14 }}>
@@ -359,22 +416,29 @@ export default function HomeScreen() {
           <LimeBadge label={t('noCalorieBadge')} variant="muted" />
         </View>
 
-        {logs.map((log) => (
-          <PillarCard
-            key={log.id}
-            log={log}
-            busy={busy}
-            onAddSteps={handleAddSteps}
-            onSyncProvider={(platform) => {
-              if (log.pillar === 'movement' || log.pillar === 'sleep' || log.pillar === 'screen_time') {
-                handleSyncProvider(log.pillar, platform);
-              }
-            }}
-            onToggleNutritionItem={handleToggleNutritionItem}
-            onAdjustSleep={(hrs) => handleDirectCheckin('sleep', hrs)}
-            onLogScreenTime={(mins) => handleDirectCheckin('screen_time', mins)}
-          />
-        ))}
+        {initialLoading && logs.length === 0 ? (
+          <>
+            <SkeletonCard />
+            <SkeletonCard />
+          </>
+        ) : (
+          logs.map((log) => (
+            <PillarCard
+              key={log.id}
+              log={log}
+              busy={busy}
+              onAddSteps={handleAddSteps}
+              onSyncProvider={(platform) => {
+                if (log.pillar === 'movement' || log.pillar === 'sleep' || log.pillar === 'screen_time') {
+                  handleSyncProvider(log.pillar, platform);
+                }
+              }}
+              onToggleNutritionItem={handleToggleNutritionItem}
+              onAdjustSleep={(hrs) => handleDirectCheckin('sleep', hrs)}
+              onLogScreenTime={(mins) => handleDirectCheckin('screen_time', mins)}
+            />
+          ))
+        )}
 
         {/* Partner Sponsored Challenges */}
         {challenges.length > 0 && (

@@ -1,5 +1,5 @@
-import React, { useCallback, useState } from 'react';
-import { Pressable, RefreshControl, ScrollView, Text, View } from 'react-native';
+import React, { useCallback, useMemo, useState } from 'react';
+import { Pressable, RefreshControl, ScrollView, Text, TextInput, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Redirect, useFocusEffect, useRouter } from 'expo-router';
 import {
@@ -8,6 +8,7 @@ import {
   Reward,
   RewardCategory,
   Voucher,
+  VoucherStatus,
 } from '@getit/shared';
 import { Button } from '../../src/components/Button';
 import { Card } from '../../src/components/Card';
@@ -32,6 +33,9 @@ export default function RewardsScreen() {
 
   const [subTab, setSubTab] = useState<'marketplace' | 'vouchers'>('marketplace');
   const [category, setCategory] = useState<RewardCategory | 'all'>('all');
+  const [searchQuery, setSearchQuery] = useState('');
+  const [affordableOnly, setAffordableOnly] = useState(false);
+  const [voucherFilter, setVoucherFilter] = useState<VoucherStatus | 'all'>('all');
   const [rewards, setRewards] = useState<Reward[]>([]);
   const [vouchers, setVouchers] = useState<Voucher[]>([]);
   const [impact, setImpact] = useState<CommunityImpact | null>(null);
@@ -60,6 +64,22 @@ export default function RewardsScreen() {
       });
     }, [loadAll])
   );
+
+  const filteredRewards = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    return rewards.filter((r) => {
+      if (affordableOnly && (!user || user.pointsBalance < r.pointsCost)) return false;
+      if (!q) return true;
+      return [r.title, r.partnerName, r.description, r.discountLabel].some((s) =>
+        s.toLowerCase().includes(q)
+      );
+    });
+  }, [rewards, searchQuery, affordableOnly, user]);
+
+  const filteredVouchers = useMemo(() => {
+    if (voucherFilter === 'all') return vouchers;
+    return vouchers.filter((v) => v.status === voucherFilter);
+  }, [vouchers, voucherFilter]);
 
   if (!user || !token) {
     return <Redirect href="/(auth)/welcome" />;
@@ -163,6 +183,47 @@ export default function RewardsScreen() {
               </Card>
             )}
 
+            {/* Search & Affordable Filter */}
+            <View style={{ flexDirection: 'row', gap: 8, alignItems: 'center' }}>
+              <TextInput
+                value={searchQuery}
+                onChangeText={setSearchQuery}
+                placeholder={lang === 'de' ? 'Partner oder Rabatt suchen...' : 'Search partner or deal...'}
+                style={{
+                  flex: 1,
+                  backgroundColor: COLORS.surface,
+                  borderWidth: 1,
+                  borderColor: COLORS.border,
+                  borderRadius: 999,
+                  paddingHorizontal: 14,
+                  paddingVertical: 9,
+                  fontSize: 13,
+                  color: COLORS.dark,
+                }}
+              />
+              <Pressable
+                onPress={() => setAffordableOnly((v) => !v)}
+                style={{
+                  backgroundColor: affordableOnly ? COLORS.dark : COLORS.surface,
+                  borderWidth: 1,
+                  borderColor: affordableOnly ? COLORS.dark : COLORS.border,
+                  paddingHorizontal: 12,
+                  paddingVertical: 9,
+                  borderRadius: 999,
+                }}
+              >
+                <Text
+                  style={{
+                    color: affordableOnly ? COLORS.lime : COLORS.dark,
+                    fontWeight: '800',
+                    fontSize: 12,
+                  }}
+                >
+                  {lang === 'de' ? 'Einlösbar' : 'Affordable'}
+                </Text>
+              </Pressable>
+            </View>
+
             {/* Category filter chips */}
             <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 8 }}>
               {CATEGORIES.map((cat) => {
@@ -188,7 +249,16 @@ export default function RewardsScreen() {
               })}
             </ScrollView>
 
-            {rewards.map((reward) => {
+            {filteredRewards.length === 0 ? (
+              <Card>
+                <Text style={{ fontSize: 13, color: COLORS.textSecondary }}>
+                  {lang === 'de'
+                    ? 'Keine Prämien entsprechen deiner aktuellen Suche oder deinem Punktestand.'
+                    : 'No rewards match your current filter or points balance.'}
+                </Text>
+              </Card>
+            ) : (
+              filteredRewards.map((reward) => {
               const affordable = user.pointsBalance >= reward.pointsCost;
               const isDonation = reward.category === 'donation';
               return (
@@ -218,18 +288,54 @@ export default function RewardsScreen() {
                   />
                 </Card>
               );
-            })}
+              })
+            )}
           </>
         ) : (
           <>
-            {vouchers.length === 0 ? (
+            <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 8 }}>
+              {(['all', 'active', 'redeemed', 'expired'] as const).map((statusKey) => {
+                const active = voucherFilter === statusKey;
+                return (
+                  <Pressable
+                    key={statusKey}
+                    onPress={() => setVoucherFilter(statusKey)}
+                    style={{
+                      backgroundColor: active ? COLORS.dark : COLORS.surface,
+                      borderWidth: 1,
+                      borderColor: active ? COLORS.dark : COLORS.border,
+                      paddingHorizontal: 14,
+                      paddingVertical: 7,
+                      borderRadius: 999,
+                    }}
+                  >
+                    <Text
+                      style={{
+                        color: active ? COLORS.lime : COLORS.dark,
+                        fontWeight: '800',
+                        fontSize: 12,
+                        textTransform: 'capitalize',
+                      }}
+                    >
+                      {statusKey}
+                    </Text>
+                  </Pressable>
+                );
+              })}
+            </ScrollView>
+
+            {filteredVouchers.length === 0 ? (
               <Card>
                 <Text style={{ fontSize: 14, color: COLORS.textSecondary }}>
-                  No vouchers yet. Redeem points in the Marketplace to generate your first QR code!
+                  {vouchers.length === 0
+                    ? 'No vouchers yet. Redeem points in the Marketplace to generate your first QR code!'
+                    : lang === 'de'
+                      ? 'Keine Gutscheine mit diesem Status.'
+                      : 'No vouchers with this status.'}
                 </Text>
               </Card>
             ) : (
-              vouchers.map((v) => (
+              filteredVouchers.map((v) => (
                 <Pressable key={v.id} onPress={() => router.push(`/voucher/${v.id}`)}>
                   <Card style={{ gap: 6 }}>
                     <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>

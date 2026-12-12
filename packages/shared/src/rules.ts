@@ -1,4 +1,11 @@
-import { HabitPillar, PillarTargets, SubscriptionTier, WeeklyHabitDay, WeeklyHabitSummary } from './types';
+import {
+  HabitPillar,
+  Language,
+  PillarTargets,
+  SubscriptionTier,
+  WeeklyHabitDay,
+  WeeklyHabitSummary,
+} from './types';
 
 export const MIN_AGE_GDPR_EU = 16;
 export const MIN_SELECTED_PILLARS = 2;
@@ -164,4 +171,66 @@ export function calculateWeeklySummaryStats(days: WeeklyHabitDay[]): WeeklyHabit
     totalWeeklyPoints,
     consistencyPct,
   };
+}
+
+/**
+ * Estimates monthly points, 200-pt vouchers, and illustrative EUR savings for selected pillars.
+ */
+export function estimateMonthlyHabitRewards(
+  pillars: HabitPillar[],
+  daysPerWeek: number
+): {
+  dailyPoints: number;
+  monthlyPoints: number;
+  estimatedVouchersPerMonth: number;
+  estimatedMonthlySavingsEur: number;
+} {
+  const unique = Array.from(new Set(pillars)).filter((p) => ALL_PILLARS.includes(p));
+  const dailyPoints = unique.reduce((sum, p) => sum + PILLAR_POINTS[p], 0);
+  const clampedDays = Math.max(0, Math.min(7, Math.round(daysPerWeek)));
+  const monthlyPoints =
+    Math.round(dailyPoints * clampedDays * 4.3) +
+    (clampedDays === 7 && dailyPoints > 0 ? 4 * STREAK_MILESTONE_BONUS : 0);
+  const estimatedVouchersPerMonth = Math.floor(monthlyPoints / 200);
+  const estimatedMonthlySavingsEur = Math.round(estimatedVouchersPerMonth * 3.5 * 100) / 100;
+  return {
+    dailyPoints,
+    monthlyPoints,
+    estimatedVouchersPerMonth,
+    estimatedMonthlySavingsEur,
+  };
+}
+
+/**
+ * Formats remaining battle duration cleanly in EN or DE.
+ */
+export function formatBattleTimeRemaining(
+  endsAtIso: string,
+  lang: Language = 'en',
+  nowMs: number = Date.now()
+): string {
+  const endMs = new Date(endsAtIso).getTime();
+  if (Number.isNaN(endMs) || endMs <= nowMs) {
+    return lang === 'de' ? 'Beendet' : 'Ended';
+  }
+  const totalMins = Math.floor((endMs - nowMs) / 60000);
+  const days = Math.floor(totalMins / (60 * 24));
+  const hours = Math.floor((totalMins % (60 * 24)) / 60);
+  const mins = totalMins % 60;
+  if (days >= 1) {
+    return lang === 'de' ? `Noch ${days}T ${hours}Std` : `${days}d ${hours}h left`;
+  }
+  return lang === 'de' ? `Noch ${hours}Std ${mins}Min` : `${hours}h ${mins}m left`;
+}
+
+/**
+ * Returns a localized morning, afternoon, or evening greeting.
+ */
+export function getTimeOfDayGreeting(
+  lang: Language = 'en',
+  hour: number = new Date().getHours()
+): string {
+  if (hour < 12) return lang === 'de' ? 'Guten Morgen' : 'Good morning';
+  if (hour < 18) return lang === 'de' ? 'Guten Tag' : 'Good afternoon';
+  return lang === 'de' ? 'Guten Abend' : 'Good evening';
 }

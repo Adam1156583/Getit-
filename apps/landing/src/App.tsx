@@ -1,5 +1,13 @@
-import React, { useEffect, useState } from 'react';
-import { LEGAL_DOCUMENTS, LEGAL_POLICY_VERSION } from '@getit/shared';
+import React, { useEffect, useMemo, useState } from 'react';
+import {
+  ALL_PILLARS,
+  HabitPillar,
+  LEGAL_DOCUMENTS,
+  LEGAL_POLICY_VERSION,
+  PILLAR_LABELS,
+  PILLAR_POINTS,
+  estimateMonthlyHabitRewards,
+} from '@getit/shared';
 import {
   Apple,
   ArrowRight,
@@ -36,8 +44,23 @@ export default function App() {
   const [unsubBusy, setUnsubBusy] = useState(false);
   const [unsubDone, setUnsubDone] = useState(false);
   const [legalModal, setLegalModal] = useState<LegalModal>(null);
+  const [calcPillars, setCalcPillars] = useState<HabitPillar[]>(['movement', 'nutrition']);
+  const [calcDays, setCalcDays] = useState(5);
 
   const isDe = lang === 'de';
+  const rewardEstimate = useMemo(
+    () => estimateMonthlyHabitRewards(calcPillars, calcDays),
+    [calcPillars, calcDays]
+  );
+
+  const handleToggleCalcPillar = (pillar: HabitPillar) => {
+    setCalcPillars((prev) => {
+      if (prev.includes(pillar)) {
+        return prev.length <= 2 ? prev : prev.filter((p) => p !== pillar);
+      }
+      return [...prev, pillar];
+    });
+  };
 
   const refreshCount = async () => {
     const { data, error: err } = await supabase.rpc('get_waitlist_count');
@@ -334,6 +357,110 @@ export default function App() {
                 </div>
               );
             })}
+          </div>
+        </div>
+      </section>
+
+      {/* Interactive Monthly Rewards Calculator */}
+      <section className="mx-auto max-w-6xl px-6 pt-16">
+        <div className="rounded-[32px] bg-surface border border-border p-8 sm:p-10 grid gap-8 lg:grid-cols-12 items-center shadow-sm">
+          <div className="lg:col-span-7 space-y-5">
+            <span className="rounded-full bg-dark px-3 py-1 text-xs font-extrabold text-lime">
+              {isDe ? 'Interaktiver Prämien-Rechner' : 'Interactive Rewards Calculator'}
+            </span>
+            <h2 className="text-2xl sm:text-3xl font-black text-dark">
+              {isDe
+                ? 'Wie viel sparst du pro Monat mit deinen Routinen?'
+                : 'See what your daily habits earn every month.'}
+            </h2>
+            <div className="space-y-2">
+              <p className="text-xs font-bold text-muted uppercase">
+                {isDe ? 'Bereiche wählen (mind. 2 aktiv)' : 'Select active pillars (min. 2)'}
+              </p>
+              <div className="flex flex-wrap gap-2">
+                {ALL_PILLARS.map((pillar) => {
+                  const active = calcPillars.includes(pillar);
+                  return (
+                    <button
+                      key={pillar}
+                      type="button"
+                      onClick={() => handleToggleCalcPillar(pillar)}
+                      className={`rounded-full px-4 py-2 text-xs font-extrabold border transition ${
+                        active
+                          ? 'bg-dark text-lime border-dark'
+                          : 'bg-canvas text-dark border-border hover:border-dark'
+                      }`}
+                    >
+                      {PILLAR_LABELS[lang][pillar].title} (+{PILLAR_POINTS[pillar]} pts)
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            <div className="space-y-2">
+              <div className="flex justify-between text-xs font-bold">
+                <span className="text-muted">
+                  {isDe ? 'Aktive Tage pro Woche' : 'Active days per week'}
+                </span>
+                <span className="text-dark font-extrabold">
+                  {calcDays} / 7 {isDe ? 'Tage' : 'days'}
+                </span>
+              </div>
+              <input
+                type="range"
+                min={1}
+                max={7}
+                step={1}
+                value={calcDays}
+                onChange={(e) => setCalcDays(Number(e.target.value))}
+                className="w-full accent-dark"
+              />
+            </div>
+
+            <p className="text-[11px] text-muted">
+              {isDe
+                ? 'Beispielrechnung auf Basis Ø 200 Punkte je Gutschein; tatsächliche Rabatte variieren je Partner.'
+                : 'Illustrative example based on 200-pt average vouchers; actual discounts vary by partner.'}
+            </p>
+          </div>
+
+          <div className="lg:col-span-5 rounded-3xl bg-dark text-canvas p-6 space-y-5 border border-[#223528]">
+            <div>
+              <p className="text-xs font-bold uppercase text-sage">
+                {isDe ? 'Geschätzte Punkte / Monat' : 'Estimated Monthly Points'}
+              </p>
+              <p
+                data-testid="calc-monthly-points"
+                className="text-4xl font-black text-lime mt-1"
+              >
+                {rewardEstimate.monthlyPoints.toLocaleString(isDe ? 'de-DE' : 'en-US')} pts
+              </p>
+            </div>
+            <div className="grid grid-cols-2 gap-3 rounded-2xl bg-[#1D2E23] p-4">
+              <div>
+                <p className="text-[11px] uppercase text-sage font-bold">
+                  {isDe ? 'Gutscheine / Mon.' : 'Vouchers / mo'}
+                </p>
+                <p className="text-2xl font-black text-canvas">
+                  {rewardEstimate.estimatedVouchersPerMonth}
+                </p>
+              </div>
+              <div>
+                <p className="text-[11px] uppercase text-sage font-bold">
+                  {isDe ? 'Ersparnis ca.' : 'Illustrative Value'}
+                </p>
+                <p className="text-2xl font-black text-lime">
+                  ~€{rewardEstimate.estimatedMonthlySavingsEur.toFixed(2)}
+                </p>
+              </div>
+            </div>
+            <a
+              href="#waitlist"
+              className="block w-full text-center rounded-full bg-lime py-3 text-sm font-black text-dark hover:brightness-95"
+            >
+              {isDe ? 'Jetzt auf die Warteliste →' : 'Reserve Your Spot →'}
+            </a>
           </div>
         </div>
       </section>

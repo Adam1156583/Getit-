@@ -9,7 +9,7 @@ import {
   extractVoucherCode,
   formatLocalDateKey,
 } from '@getit/shared';
-import { BarChart3, Building2, Camera, CheckCircle2, Download, LogOut, Plus, QrCode, RefreshCw, Search, Sparkles, Store } from 'lucide-react';
+import { BarChart3, Building2, Camera, CheckCircle2, Download, LogOut, Pencil, Plus, QrCode, RefreshCw, Search, Sparkles, Store, X } from 'lucide-react';
 import { supabase } from './lib/supabase';
 import {
   RedemptionHistoryItem,
@@ -88,6 +88,9 @@ export default function App() {
   const [b2bPlan, setB2bPlan] = useState<'school' | 'employer'>('school');
   const [b2bSeats, setB2bSeats] = useState(250);
   const [ledgerSearch, setLedgerSearch] = useState('');
+  const [editingOfferId, setEditingOfferId] = useState<string | null>(null);
+  const [editOfferCost, setEditOfferCost] = useState('200');
+  const [editOfferDiscount, setEditOfferDiscount] = useState('');
   const [legalTab, setLegalTab] = useState<PartnerLegalTab>(null);
 
   const isDe = lang === 'de';
@@ -96,6 +99,14 @@ export default function App() {
   const filteredHistory = useMemo(
     () => filterRedemptionHistory(history, ledgerSearch),
     [history, ledgerSearch]
+  );
+  const filteredCommissionTotal = useMemo(
+    () =>
+      filteredHistory.reduce(
+        (sum, item) => sum + Number(item.commissionRecordedEur ?? 0),
+        0
+      ),
+    [filteredHistory]
   );
   const b2bEstimate = useMemo(() => calculateB2bEstimate(b2bPlan, b2bSeats), [b2bPlan, b2bSeats]);
 
@@ -388,6 +399,38 @@ export default function App() {
     }
   };
 
+  const handleStartEditOffer = (offer: Reward) => {
+    setEditingOfferId(offer.id);
+    setEditOfferCost(String(offer.pointsCost));
+    setEditOfferDiscount(offer.discountLabel);
+  };
+
+  const handleSaveEditOffer = async (offerId: string) => {
+    const parsedCost = Number(editOfferCost);
+    if (!Number.isFinite(parsedCost) || parsedCost < 50) {
+      setErrorMsg(isDe ? 'Punktepreis muss mindestens 50 sein.' : 'Points cost must be at least 50.');
+      return;
+    }
+    setBusy(true);
+    setErrorMsg(null);
+    try {
+      const { error } = await supabase.rpc('partner_update_offer', {
+        p_reward_id: offerId,
+        p_stock_delta: 0,
+        p_points_cost: Math.round(parsedCost),
+        p_discount_label: editOfferDiscount.trim() || undefined,
+      });
+      if (error) throw error;
+      setEditingOfferId(null);
+      setStatusMsg(isDe ? 'Angebot aktualisiert!' : 'Offer updated!');
+      await loadDashboard();
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Failed to update offer');
+    } finally {
+      setBusy(false);
+    }
+  };
+
   const handleCreateChallenge = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!selectedPartnerId || !chalTitle.trim() || !chalGoal.trim()) return;
@@ -539,7 +582,13 @@ export default function App() {
               </button>
             </div>
 
-            <div className="flex gap-2">
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                handleValidate();
+              }}
+              className="flex gap-2"
+            >
               <input
                 value={codeInput}
                 onChange={(e) => setCodeInput(e.target.value)}
@@ -547,13 +596,13 @@ export default function App() {
                 className="flex-1 rounded-xl border border-border bg-canvas px-3.5 py-2.5 text-sm font-mono uppercase outline-none focus:border-dark"
               />
               <button
+                type="submit"
                 disabled={busy}
-                onClick={() => handleValidate()}
                 className="rounded-full bg-dark px-5 py-2.5 text-xs font-extrabold text-lime"
               >
                 {isDe ? 'Prüfen' : 'Validate'}
               </button>
-            </div>
+            </form>
 
             {dashboard && dashboard.activeSampleVouchers.length > 0 && (
               <div className="space-y-1.5">
@@ -690,45 +739,89 @@ export default function App() {
               {dashboard?.offers.map((offer) => (
                 <div
                   key={offer.id}
-                  className="flex items-center justify-between rounded-2xl border border-border bg-canvas p-3.5"
+                  className="rounded-2xl border border-border bg-canvas p-3.5 space-y-2.5"
                 >
-                  <div>
-                    <div className="flex items-center gap-2">
-                      <span className="font-extrabold text-sm">{offer.title}</span>
-                      <span className="rounded-full bg-dark px-2 py-0.5 text-[10px] font-bold text-lime">
-                        {offer.discountLabel}
-                      </span>
-                    </div>
-                    <p className="text-xs text-muted flex items-center gap-2 flex-wrap">
-                      <span>
-                        {offer.pointsCost} pts • {isDe ? 'Bestand' : 'Stock'}: {offer.stockRemaining}
-                      </span>
-                      {offer.stockRemaining < 15 && (
-                        <span className="rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-extrabold text-amber-800">
-                          {isDe ? 'Niedriger Bestand' : 'Low Stock'}
+                  <div className="flex items-center justify-between gap-2 flex-wrap">
+                    <div>
+                      <div className="flex items-center gap-2">
+                        <span className="font-extrabold text-sm">{offer.title}</span>
+                        <span className="rounded-full bg-dark px-2 py-0.5 text-[10px] font-bold text-lime">
+                          {offer.discountLabel}
                         </span>
-                      )}
-                    </p>
+                      </div>
+                      <p className="text-xs text-muted flex items-center gap-2 flex-wrap">
+                        <span>
+                          {offer.pointsCost} pts • {isDe ? 'Bestand' : 'Stock'}: {offer.stockRemaining}
+                        </span>
+                        {offer.stockRemaining < 15 && (
+                          <span className="rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-extrabold text-amber-800">
+                            {isDe ? 'Niedriger Bestand' : 'Low Stock'}
+                          </span>
+                        )}
+                      </p>
+                    </div>
+                    <div className="flex items-center gap-1.5 flex-wrap">
+                      <button
+                        type="button"
+                        disabled={busy}
+                        onClick={() => handleStartEditOffer(offer)}
+                        className="inline-flex items-center gap-1 rounded-full border border-border bg-surface px-2.5 py-1 text-xs font-bold text-dark hover:border-dark"
+                      >
+                        <Pencil className="h-3 w-3" />
+                        {isDe ? 'Bearbeiten' : 'Edit'}
+                      </button>
+                      <button
+                        type="button"
+                        disabled={busy}
+                        onClick={() => handleRestockOffer(offer, 50)}
+                        className="rounded-full border border-border bg-surface px-2.5 py-1 text-xs font-bold text-dark hover:border-dark"
+                      >
+                        +50 {isDe ? 'Bestand' : 'Stock'}
+                      </button>
+                      <button
+                        disabled={busy}
+                        onClick={() => handleToggleOffer(offer)}
+                        className={`rounded-full px-3 py-1 text-xs font-bold ${
+                          offer.active ? 'bg-lime text-dark' : 'bg-border text-muted'
+                        }`}
+                      >
+                        {offer.active ? (isDe ? 'Aktiv' : 'Active') : isDe ? 'Pausiert' : 'Paused'}
+                      </button>
+                    </div>
                   </div>
-                  <div className="flex items-center gap-1.5">
-                    <button
-                      type="button"
-                      disabled={busy}
-                      onClick={() => handleRestockOffer(offer, 50)}
-                      className="rounded-full border border-border bg-surface px-2.5 py-1 text-xs font-bold text-dark hover:border-dark"
-                    >
-                      +50 {isDe ? 'Bestand' : 'Stock'}
-                    </button>
-                    <button
-                      disabled={busy}
-                      onClick={() => handleToggleOffer(offer)}
-                      className={`rounded-full px-3 py-1 text-xs font-bold ${
-                        offer.active ? 'bg-lime text-dark' : 'bg-border text-muted'
-                      }`}
-                    >
-                      {offer.active ? (isDe ? 'Aktiv' : 'Active') : isDe ? 'Pausiert' : 'Paused'}
-                    </button>
-                  </div>
+                  {editingOfferId === offer.id && (
+                    <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-border">
+                      <input
+                        type="number"
+                        min={50}
+                        value={editOfferCost}
+                        onChange={(e) => setEditOfferCost(e.target.value)}
+                        aria-label="Points cost"
+                        className="w-24 rounded-xl border border-border bg-surface px-2.5 py-1 text-xs font-bold"
+                      />
+                      <input
+                        value={editOfferDiscount}
+                        onChange={(e) => setEditOfferDiscount(e.target.value)}
+                        aria-label="Discount label"
+                        className="flex-1 min-w-[110px] rounded-xl border border-border bg-surface px-2.5 py-1 text-xs font-bold"
+                      />
+                      <button
+                        type="button"
+                        disabled={busy}
+                        onClick={() => handleSaveEditOffer(offer.id)}
+                        className="rounded-full bg-dark px-3 py-1 text-xs font-bold text-lime"
+                      >
+                        {isDe ? 'Speichern' : 'Save'}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setEditingOfferId(null)}
+                        className="rounded-full border border-border px-2.5 py-1 text-xs font-bold text-muted"
+                      >
+                        {isDe ? 'Abbrechen' : 'Cancel'}
+                      </button>
+                    </div>
+                  )}
                 </div>
               ))}
             </div>
@@ -924,14 +1017,29 @@ export default function App() {
               </p>
             </div>
             <div className="flex items-center gap-2 flex-wrap">
+              {filteredHistory.length > 0 && (
+                <span className="rounded-full bg-canvas border border-border px-3 py-1.5 text-xs font-extrabold text-dark">
+                  {isDe ? 'Summe' : 'Shown'}: €{filteredCommissionTotal.toFixed(2)}
+                </span>
+              )}
               <div className="relative">
                 <Search className="h-3.5 w-3.5 text-muted absolute left-3 top-1/2 -translate-y-1/2" />
                 <input
                   value={ledgerSearch}
                   onChange={(e) => setLedgerSearch(e.target.value)}
                   placeholder={isDe ? 'Code, Angebot, Partner...' : 'Search code, offer, partner...'}
-                  className="rounded-full border border-border bg-canvas pl-8 pr-3.5 py-1.5 text-xs outline-none focus:border-dark"
+                  className="rounded-full border border-border bg-canvas pl-8 pr-8 py-1.5 text-xs outline-none focus:border-dark"
                 />
+                {ledgerSearch && (
+                  <button
+                    type="button"
+                    aria-label={isDe ? 'Suche leeren' : 'Clear search'}
+                    onClick={() => setLedgerSearch('')}
+                    className="absolute right-2.5 top-1/2 -translate-y-1/2 text-muted hover:text-dark"
+                  >
+                    <X className="h-3.5 w-3.5" />
+                  </button>
+                )}
               </div>
               <button
                 onClick={handleExportCsv}

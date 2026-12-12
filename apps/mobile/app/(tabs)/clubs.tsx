@@ -1,9 +1,9 @@
-import React, { useCallback, useState } from 'react';
+import React, { useCallback, useMemo, useState } from 'react';
 import { Pressable, RefreshControl, ScrollView, Text, TextInput, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Redirect, useFocusEffect } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
-import { ClubEvent, RunningClub, WeeklyBattle } from '@getit/shared';
+import { ClubEvent, RunningClub, WeeklyBattle, formatBattleTimeRemaining } from '@getit/shared';
 import { Button } from '../../src/components/Button';
 import { Card } from '../../src/components/Card';
 import { LimeBadge } from '../../src/components/LimeBadge';
@@ -19,6 +19,7 @@ export default function ClubsScreen() {
   const [clubs, setClubs] = useState<RunningClub[]>([]);
   const [events, setEvents] = useState<ClubEvent[]>([]);
   const [battles, setBattles] = useState<WeeklyBattle[]>([]);
+  const [cityFilter, setCityFilter] = useState<string>('all');
   const [refreshing, setRefreshing] = useState(false);
   const [showCreate, setShowCreate] = useState(false);
   const [clubName, setClubName] = useState('');
@@ -47,6 +48,16 @@ export default function ClubsScreen() {
       });
     }, [loadData])
   );
+
+  const uniqueCities = useMemo(
+    () => Array.from(new Set(clubs.map((c) => c.city))).sort(),
+    [clubs]
+  );
+
+  const visibleClubs = useMemo(() => {
+    if (cityFilter === 'all') return clubs;
+    return clubs.filter((c) => c.city === cityFilter);
+  }, [clubs, cityFilter]);
 
   if (!user || !token) {
     return <Redirect href="/(auth)/welcome" />;
@@ -168,11 +179,16 @@ export default function ClubsScreen() {
         {/* Active Weekly Battle */}
         {activeBattle && (
           <Card variant="dark" style={{ gap: 12 }}>
-            <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
+            <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8 }}>
               <LimeBadge label={t('weeklyBattle')} />
-              <Text style={{ color: COLORS.lime, fontWeight: '800', fontSize: 12 }}>
-                +{activeBattle.rewardPoints} pts pool
-              </Text>
+              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+                <Text style={{ color: COLORS.sage, fontWeight: '700', fontSize: 11 }}>
+                  {formatBattleTimeRemaining(activeBattle.endsAt, lang)}
+                </Text>
+                <Text style={{ color: COLORS.lime, fontWeight: '800', fontSize: 12 }}>
+                  +{activeBattle.rewardPoints} pts pool
+                </Text>
+              </View>
             </View>
             <Text style={{ color: COLORS.textOnDark, fontSize: 18, fontWeight: '800' }}>
               {activeBattle.weekLabel}
@@ -209,7 +225,32 @@ export default function ClubsScreen() {
 
         {/* Leaderboard */}
         <Text style={{ fontSize: 18, fontWeight: '900', color: COLORS.dark }}>{t('clubLeaderboard')}</Text>
-        {clubs.map((club, idx) => {
+        {uniqueCities.length > 1 && (
+          <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 8 }}>
+            {(['all', ...uniqueCities] as string[]).map((cKey) => {
+              const active = cityFilter === cKey;
+              return (
+                <Pressable
+                  key={cKey}
+                  onPress={() => setCityFilter(cKey)}
+                  style={{
+                    backgroundColor: active ? COLORS.dark : COLORS.surface,
+                    borderWidth: 1,
+                    borderColor: active ? COLORS.dark : COLORS.border,
+                    paddingHorizontal: 12,
+                    paddingVertical: 6,
+                    borderRadius: 999,
+                  }}
+                >
+                  <Text style={{ color: active ? COLORS.lime : COLORS.dark, fontWeight: '800', fontSize: 12 }}>
+                    {cKey === 'all' ? (lang === 'de' ? 'Alle Städte' : 'All Cities') : cKey}
+                  </Text>
+                </Pressable>
+              );
+            })}
+          </ScrollView>
+        )}
+        {visibleClubs.map((club, idx) => {
           const isMember = user.clubId === club.id;
           return (
             <Card key={club.id} style={{ gap: 8 }}>

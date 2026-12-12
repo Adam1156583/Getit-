@@ -50,7 +50,14 @@ test.describe('getit! Live End-to-End Browser QA', () => {
     await page.getByRole('button', { name: 'EN', exact: true }).click();
     await expect(page.getByText('Und werd belohnt.')).toBeVisible();
     await expect(page.getByText('Vier Bereiche. Du wählst zwei.')).toBeVisible();
+    await expect(page.getByText('Interaktiver Prämien-Rechner')).toBeVisible();
     await page.getByRole('button', { name: 'DE', exact: true }).click();
+
+    // Test Interactive Rewards Calculator (default Movement + Nutrition @ 5 days = 1,935 pts -> add Sleep + Screen Time = 3,763 pts)
+    await expect(page.getByTestId('calc-monthly-points')).toHaveText('1,935 pts');
+    await page.getByRole('button', { name: /Sleep \(\+40 pts\)/ }).click();
+    await page.getByRole('button', { name: /Screen Time \(\+45 pts\)/ }).click();
+    await expect(page.getByTestId('calc-monthly-points')).toHaveText('3,763 pts');
 
     // Try waitlist signup WITHOUT checking 16+ -> must show GDPR Art. 8 error
     const emailInput = page.getByPlaceholder('name@uni-muenchen.de');

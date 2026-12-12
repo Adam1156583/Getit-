@@ -13,8 +13,11 @@ import {
   TRANSLATIONS,
   calculateAgeYears,
   calculateWeeklySummaryStats,
+  estimateMonthlyHabitRewards,
   extractVoucherCode,
+  formatBattleTimeRemaining,
   formatLocalDateKey,
+  getTimeOfDayGreeting,
   isAtLeast16,
   isHabitCompleted,
   isValidReferralCode,
@@ -204,5 +207,53 @@ describe('@getit/shared domain rules', () => {
       expect(headerKeys).toContain('Strict-Transport-Security');
       expect(headerKeys).toContain('Permissions-Policy');
     }
+  });
+
+  it('estimates monthly habit points, 200-pt vouchers, and savings accurately', () => {
+    // Movement (50) + Nutrition (40) = 90 pts/day, 5 days/wk -> Math.round(90 * 5 * 4.3) = 1935 pts
+    const twoPillars5Days = estimateMonthlyHabitRewards(['movement', 'nutrition'], 5);
+    expect(twoPillars5Days).toEqual({
+      dailyPoints: 90,
+      monthlyPoints: 1935,
+      estimatedVouchersPerMonth: 9,
+      estimatedMonthlySavingsEur: 31.5,
+    });
+
+    // All 4 pillars (175 pts/day), 7 days/wk -> Math.round(175 * 7 * 4.3) + 4*50 = 5268 + 200 = 5468 pts
+    const allFour7Days = estimateMonthlyHabitRewards(
+      ['movement', 'nutrition', 'sleep', 'screen_time'],
+      7
+    );
+    expect(allFour7Days).toEqual({
+      dailyPoints: 175,
+      monthlyPoints: 5468,
+      estimatedVouchersPerMonth: 27,
+      estimatedMonthlySavingsEur: 94.5,
+    });
+
+    // Clamps days and de-duplicates pillars
+    expect(estimateMonthlyHabitRewards(['movement', 'movement'], -2)).toEqual({
+      dailyPoints: 50,
+      monthlyPoints: 0,
+      estimatedVouchersPerMonth: 0,
+      estimatedMonthlySavingsEur: 0,
+    });
+  });
+
+  it('formats battle countdowns and localized greetings properly', () => {
+    const now = new Date('2026-12-13T10:00:00Z').getTime();
+    expect(formatBattleTimeRemaining('2026-12-13T09:59:00Z', 'en', now)).toBe('Ended');
+    expect(formatBattleTimeRemaining('2026-12-13T09:59:00Z', 'de', now)).toBe('Beendet');
+    expect(formatBattleTimeRemaining('2026-12-15T15:00:00Z', 'en', now)).toBe('2d 5h left');
+    expect(formatBattleTimeRemaining('2026-12-15T15:00:00Z', 'de', now)).toBe('Noch 2T 5Std');
+    expect(formatBattleTimeRemaining('2026-12-13T14:30:00Z', 'en', now)).toBe('4h 30m left');
+    expect(formatBattleTimeRemaining('2026-12-13T14:30:00Z', 'de', now)).toBe('Noch 4Std 30Min');
+
+    expect(getTimeOfDayGreeting('en', 8)).toBe('Good morning');
+    expect(getTimeOfDayGreeting('de', 8)).toBe('Guten Morgen');
+    expect(getTimeOfDayGreeting('en', 14)).toBe('Good afternoon');
+    expect(getTimeOfDayGreeting('de', 14)).toBe('Guten Tag');
+    expect(getTimeOfDayGreeting('en', 20)).toBe('Good evening');
+    expect(getTimeOfDayGreeting('de', 20)).toBe('Guten Abend');
   });
 });

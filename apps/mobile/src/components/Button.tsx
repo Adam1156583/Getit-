@@ -51,7 +51,17 @@ export function Button({
           paddingHorizontal: 20,
           alignItems: 'center',
           justifyContent: 'center',
-          opacity: disabled ? 0.5 : pressed ? 0.85 : 1,
+          opacity: disabled ? 0.5 : pressed ? 0.88 : 1,
+          transform: [{ scale: pressed && !disabled ? 0.98 : 1 }],
+          ...(variant === 'lime' || variant === 'dark'
+            ? {
+                shadowColor: '#111C15',
+                shadowOpacity: 0.08,
+                shadowRadius: 8,
+                shadowOffset: { width: 0, height: 3 },
+                elevation: 2,
+              }
+            : {}),
         },
         style,
       ]}
