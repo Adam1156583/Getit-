@@ -30,10 +30,10 @@ export default function ProfileScreen() {
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
 
   const loadLedger = useCallback(async () => {
-    if (!token) return;
-    const res = await api.getLedger(token);
+    if (!user) return;
+    const res = await api.getLedger(user.id);
     setLedger(res.entries);
-  }, [token]);
+  }, [user?.id]);
 
   useEffect(() => {
     loadLedger().catch(() => {});
@@ -47,7 +47,7 @@ export default function ProfileScreen() {
     setBusy(true);
     setStatusMsg(null);
     try {
-      const res = await api.useStreakFreeze(token);
+      const res = await api.useStreakFreeze();
       setUser(res.user);
       setStatusMsg('Streak freeze activated for today!');
     } catch (e: unknown) {
@@ -61,7 +61,7 @@ export default function ProfileScreen() {
     setBusy(true);
     setStatusMsg(null);
     try {
-      const res = await api.setSubscription(token, tier);
+      const res = await api.setSubscription(tier);
       setUser(res.user);
       setStatusMsg(`Plan switched to ${TIER_CONFIG[tier].label}`);
     } finally {
@@ -71,19 +71,19 @@ export default function ProfileScreen() {
 
   const handleTogglePermission = async (pillar: keyof typeof user.healthPermissions, value: boolean) => {
     const next = { ...user.healthPermissions, [pillar]: value };
-    const res = await api.updateGdprPermissions(token, next);
+    const res = await api.updateGdprPermissions(user.id, next);
     setUser(res.user);
   };
 
   const handleExport = async () => {
-    const data = await api.exportGdprData(token);
+    const data = await api.exportGdprData();
     setExportPreview(JSON.stringify(data, null, 2).slice(0, 1200));
   };
 
   const handleDelete = async () => {
     setBusy(true);
     try {
-      await api.deleteAccount(token);
+      await api.deleteAccount();
       await logout();
       router.replace('/(auth)/welcome');
     } finally {

@@ -1,9 +1,7 @@
 import React, { createContext, useContext, useEffect, useState } from 'react';
-import AsyncStorage from '@react-native-async-storage/async-storage';
 import { HabitPillar, HealthPermissions, PillarTargets, UserProfile } from '@getit/shared';
+import { supabase } from '../lib/supabase';
 import { api } from '../services/api';
-
-const TOKEN_STORAGE_KEY = 'getit_auth_token';
 
 interface AuthContextValue {
   token: string | null;
@@ -11,7 +9,6 @@ interface AuthContextValue {
   loading: boolean;
   setUser: (user: UserProfile | null) => void;
   login: (email: string, password: string) => Promise<UserProfile>;
-  demoLogin: () => Promise<UserProfile>;
   register: (payload: {
     email: string;
     password: string;
@@ -19,7 +16,9 @@ interface AuthContextValue {
     dateOfBirth: string;
     gdprConsentAccepted: boolean;
     healthPermissions: HealthPermissions;
-  }) => Promise<UserProfile>;
+  }) => Promise<{ needsEmailConfirmation: boolean; user: UserProfile | null }>;
+  resendVerification: (email: string) => Promise<void>;
+  requestPasswordReset: (email: string) => Promise<void>;
   completeOnboarding: (
     selectedPillars: HabitPillar[],
     pillarTargets?: Partial<PillarTargets>
@@ -35,37 +34,56 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [user, setUser] = useState<UserProfile | null>(null);
   const [loading, setLoading] = useState(true);
 
+  const loadSessionProfile = async (accessToken: string | null, userId: string | null) => {
+    if (!accessToken || !userId) {
+      setToken(null);
+      setUser(null);
+      return;
+    }
+    setToken(accessToken);
+    try {
+      const profile = await api.getProfile(userId);
+      setUser(profile);
+    } catch {
+      setUser(null);
+    }
+  };
+
   useEffect(() => {
-    (async () => {
-      try {
-        const stored = await AsyncStorage.getItem(TOKEN_STORAGE_KEY);
-        if (stored) {
-          const res = await api.me(stored);
-          setToken(stored);
-          setUser(res.user);
-        }
-      } catch {
-        await AsyncStorage.removeItem(TOKEN_STORAGE_KEY).catch(() => {});
-      } finally {
-        setLoading(false);
-      }
-    })();
+    let active = true;
+    supabase.auth
+      .getSession()
+      .then(async ({ data }) => {
+        if (!active) return;
+        const session = data.session;
+        await loadSessionProfile(session?.access_token ?? null, session?.user?.id ?? null);
+      })
+      .finally(() => {
+        if (active) setLoading(false);
+      });
+
+    const { data: sub } = supabase.auth.onAuthStateChange((_event, session) => {
+      loadSessionProfile(session?.access_token ?? null, session?.user?.id ?? null);
+    });
+
+    return () => {
+      active = false;
+      sub.subscription.unsubscribe();
+    };
   }, []);
 
-  const persistSession = async (nextToken: string, nextUser: UserProfile) => {
-    await AsyncStorage.setItem(TOKEN_STORAGE_KEY, nextToken);
-    setToken(nextToken);
-    setUser(nextUser);
-  };
-
-  const login = async (email: string, password: string) => {
-    const res = await api.login(email, password);
-    await persistSession(res.token, res.user);
-    return res.user;
-  };
-
-  const demoLogin = async () => {
-    return login('laura@getit.de', 'getit2026');
+  const login = async (email: string, password: string): Promise<UserProfile> => {
+    const { data, error } = await supabase.auth.signInWithPassword({
+      email: email.trim().toLowerCase(),
+      password,
+    });
+    if (error || !data.user || !data.session) {
+      throw new Error(error?.message ?? 'Invalid email or password.');
+    }
+    setToken(data.session.access_token);
+    const profile = await api.getProfile(data.user.id);
+    setUser(profile);
+    return profile;
   };
 
   const register = async (payload: {
@@ -75,30 +93,62 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     dateOfBirth: string;
     gdprConsentAccepted: boolean;
     healthPermissions: HealthPermissions;
-  }) => {
-    const res = await api.register(payload);
-    await persistSession(res.token, res.user);
-    return res.user;
+  }): Promise<{ needsEmailConfirmation: boolean; user: UserProfile | null }> => {
+    const { data, error } = await supabase.auth.signUp({
+      email: payload.email.trim().toLowerCase(),
+      password: payload.password,
+      options: {
+        data: {
+          display_name: payload.displayName.trim(),
+          date_of_birth: payload.dateOfBirth.trim(),
+          gdpr_consent_accepted: payload.gdprConsentAccepted,
+          health_permissions: payload.healthPermissions,
+        },
+      },
+    });
+    if (error) {
+      throw new Error(error.message);
+    }
+    if (!data.session || !data.user) {
+      return { needsEmailConfirmation: true, user: null };
+    }
+    setToken(data.session.access_token);
+    const profile = await api.getProfile(data.user.id);
+    setUser(profile);
+    return { needsEmailConfirmation: false, user: profile };
+  };
+
+  const resendVerification = async (email: string) => {
+    const { error } = await supabase.auth.resend({
+      type: 'signup',
+      email: email.trim().toLowerCase(),
+    });
+    if (error) throw new Error(error.message);
+  };
+
+  const requestPasswordReset = async (email: string) => {
+    const { error } = await supabase.auth.resetPasswordForEmail(email.trim().toLowerCase());
+    if (error) throw new Error(error.message);
   };
 
   const completeOnboarding = async (
     selectedPillars: HabitPillar[],
     pillarTargets?: Partial<PillarTargets>
   ) => {
-    if (!token) throw new Error('Not authenticated');
-    const res = await api.completeOnboarding(token, selectedPillars, pillarTargets);
+    const res = await api.completeOnboarding(selectedPillars, pillarTargets);
     setUser(res.user);
     return res.user;
   };
 
   const refreshUser = async () => {
-    if (!token) return;
-    const res = await api.me(token);
-    setUser(res.user);
+    const { data } = await supabase.auth.getUser();
+    if (!data.user) return;
+    const profile = await api.getProfile(data.user.id);
+    setUser(profile);
   };
 
   const logout = async () => {
-    await AsyncStorage.removeItem(TOKEN_STORAGE_KEY).catch(() => {});
+    await supabase.auth.signOut();
     setToken(null);
     setUser(null);
   };
@@ -111,8 +161,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         loading,
         setUser,
         login,
-        demoLogin,
         register,
+        resendVerification,
+        requestPasswordReset,
         completeOnboarding,
         refreshUser,
         logout,

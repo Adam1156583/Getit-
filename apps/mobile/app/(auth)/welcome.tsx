@@ -12,27 +12,14 @@ import { COLORS } from '../../src/theme/tokens';
 
 export default function WelcomeScreen() {
   const router = useRouter();
-  const { demoLogin, login } = useAuth();
+  const { login } = useAuth();
   const { lang, toggleLang, t } = useLanguage();
 
-  const [showSignIn, setShowSignIn] = useState(false);
+  const [showSignIn, setShowSignIn] = useState(true);
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-
-  const handleDemoLogin = async () => {
-    setBusy(true);
-    setError(null);
-    try {
-      const u = await demoLogin();
-      router.replace(u.onboardingCompleted ? '/(tabs)' : '/(auth)/onboarding');
-    } catch (e: unknown) {
-      setError(e instanceof Error ? e.message : 'Unable to connect to getit! API');
-    } finally {
-      setBusy(false);
-    }
-  };
 
   const handleSignIn = async () => {
     setBusy(true);
@@ -85,16 +72,9 @@ export default function WelcomeScreen() {
         )}
 
         <Button
-          title={t('demoLogin')}
-          onPress={handleDemoLogin}
-          loading={busy}
-          variant="lime"
-        />
-
-        <Button
           title={t('createAccount')}
           onPress={() => router.push('/(auth)/register')}
-          variant="dark"
+          variant="lime"
         />
 
         <Button
@@ -123,7 +103,12 @@ export default function WelcomeScreen() {
               secureTextEntry
               style={inputStyle}
             />
-            <Button title={t('signIn')} onPress={handleSignIn} loading={busy} variant="lime" />
+            <Button title={t('signIn')} onPress={handleSignIn} loading={busy} variant="dark" />
+            <Pressable onPress={() => router.push('/(auth)/forgot-password')} style={{ alignSelf: 'center', paddingVertical: 4 }}>
+              <Text style={{ color: COLORS.textSecondary, fontSize: 13, fontWeight: '700' }}>
+                {t('forgotPassword')}
+              </Text>
+            </Pressable>
           </Card>
         )}
       </ScrollView>

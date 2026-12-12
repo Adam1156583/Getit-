@@ -8,7 +8,11 @@
     "userInterfaceStyle": "light",
     "ios": {
       "supportsTablet": true,
-      "bundleIdentifier": "de.getit.app"
+      "bundleIdentifier": "de.getit.app",
+      "infoPlist": {
+        "NSHealthShareUsageDescription": "getit! reads daily steps and sleep duration with your permission to reward healthy habits.",
+        "NSHealthUpdateUsageDescription": "getit! stores your fitness habit milestones securely."
+      }
     },
     "android": {
       "package": "de.getit.app"
@@ -18,7 +22,8 @@
       "output": "single"
     },
     "plugins": [
-      "expo-router"
+      "expo-router",
+      "expo-secure-store"
     ],
     "experiments": {
       "typedRoutes": true

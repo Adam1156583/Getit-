@@ -4,7 +4,6 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { Redirect, useLocalSearchParams, useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { Voucher } from '@getit/shared';
-import { Button } from '../../src/components/Button';
 import { QRVoucherCard } from '../../src/components/QRVoucherCard';
 import { useAuth } from '../../src/context/AuthContext';
 import { api } from '../../src/services/api';
@@ -13,23 +12,23 @@ import { COLORS } from '../../src/theme/tokens';
 export default function VoucherDetailScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const router = useRouter();
-  const { token, user } = useAuth();
+  const { user } = useAuth();
 
   const [voucher, setVoucher] = useState<Voucher | null>(null);
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
-    if (!token) return;
+    if (!user) return;
     api
-      .getMyVouchers(token)
+      .getMyVouchers(user.id)
       .then((res) => {
         const found = res.vouchers.find((v) => v.id === id) ?? null;
         setVoucher(found);
       })
       .finally(() => setLoading(false));
-  }, [token, id]);
+  }, [user, id]);
 
-  if (!user || !token) {
+  if (!user) {
     return <Redirect href="/(auth)/welcome" />;
   }
 
@@ -54,14 +53,9 @@ export default function VoucherDetailScreen() {
                 How to redeem at partner checkout
               </Text>
               <Text style={{ fontSize: 12, color: COLORS.textSecondary, lineHeight: 18 }}>
-                Show this QR code at the supermarket or drugstore till, or test validation live in the Partner tab using code {voucher.code}.
+                Show this QR code at the supermarket or drugstore till. Staff scan it directly in the dedicated getit! Partner Portal using code {voucher.code}.
               </Text>
             </View>
-            <Button
-              title="Test in Partner Validator →"
-              onPress={() => router.push('/(tabs)/partner')}
-              variant="dark"
-            />
           </>
         ) : (
           <Text style={{ fontSize: 15, color: COLORS.danger, fontWeight: '700' }}>

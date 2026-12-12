@@ -1,0 +1,67 @@
+import React, { useState } from 'react';
+import { ScrollView, Text, View } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
+import { useLocalSearchParams, useRouter } from 'expo-router';
+import { Ionicons } from '@expo/vector-icons';
+import { BrandLogo } from '../../src/components/BrandLogo';
+import { Button } from '../../src/components/Button';
+import { Card } from '../../src/components/Card';
+import { useAuth } from '../../src/context/AuthContext';
+import { useLanguage } from '../../src/context/LanguageContext';
+import { COLORS } from '../../src/theme/tokens';
+
+export default function VerifyEmailScreen() {
+  const { email } = useLocalSearchParams<{ email?: string }>();
+  const router = useRouter();
+  const { resendVerification } = useAuth();
+  const { t } = useLanguage();
+
+  const [busy, setBusy] = useState(false);
+  const [msg, setMsg] = useState<string | null>(null);
+
+  const handleResend = async () => {
+    if (!email) return;
+    setBusy(true);
+    setMsg(null);
+    try {
+      await resendVerification(email);
+      setMsg('Confirmation email resent!');
+    } catch (e: unknown) {
+      setMsg(e instanceof Error ? e.message : 'Unable to resend email');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <SafeAreaView style={{ flex: 1, backgroundColor: COLORS.canvas }}>
+      <ScrollView contentContainerStyle={{ padding: 20, gap: 18, maxWidth: 520, alignSelf: 'center', width: '100%' }}>
+        <BrandLogo size="md" />
+        <Card variant="dark" style={{ gap: 12, alignItems: 'center', paddingVertical: 28 }}>
+          <Ionicons name="mail-open-outline" size={44} color={COLORS.lime} />
+          <Text style={{ color: COLORS.textOnDark, fontSize: 22, fontWeight: '900', textAlign: 'center' }}>
+            {t('verifyEmailTitle')}
+          </Text>
+          <Text style={{ color: COLORS.sage, fontSize: 14, textAlign: 'center', lineHeight: 20 }}>
+            {t('verifyEmailHint')}
+          </Text>
+          {email ? (
+            <Text style={{ color: COLORS.lime, fontWeight: '800', fontSize: 14 }}>{email}</Text>
+          ) : null}
+        </Card>
+
+        {msg && (
+          <View style={{ backgroundColor: '#EEF8DC', padding: 12, borderRadius: 14 }}>
+            <Text style={{ color: COLORS.dark, fontWeight: '700', fontSize: 13 }}>{msg}</Text>
+          </View>
+        )}
+
+        {email ? (
+          <Button title={t('resendVerification')} onPress={handleResend} loading={busy} variant="outline" />
+        ) : null}
+
+        <Button title={t('signIn')} onPress={() => router.replace('/(auth)/welcome')} variant="lime" />
+      </ScrollView>
+    </SafeAreaView>
+  );
+}

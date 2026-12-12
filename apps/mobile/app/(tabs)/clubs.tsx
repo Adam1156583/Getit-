@@ -28,15 +28,15 @@ export default function ClubsScreen() {
   const [busy, setBusy] = useState(false);
 
   const loadData = useCallback(async () => {
-    if (!token) return;
+    if (!user) return;
     const [clubsRes, battlesRes] = await Promise.all([
-      api.getClubs(token),
-      api.getBattles(token),
+      api.getClubs(user.id),
+      api.getBattles(),
     ]);
     setClubs(clubsRes.clubs);
     setEvents(clubsRes.events);
     setBattles(battlesRes.battles);
-  }, [token]);
+  }, [user]);
 
   useEffect(() => {
     loadData().catch(() => {});
@@ -58,7 +58,7 @@ export default function ClubsScreen() {
   const handleJoin = async (clubId: string) => {
     setBusy(true);
     try {
-      const res = await api.joinClub(token, clubId);
+      const res = await api.joinClub(clubId, user.id);
       setUser(res.user);
       setClubs(res.clubs);
     } finally {
@@ -69,7 +69,7 @@ export default function ClubsScreen() {
   const handleRsvp = async (eventId: string) => {
     setBusy(true);
     try {
-      const res = await api.toggleEventRsvp(token, eventId);
+      const res = await api.toggleEventRsvp(eventId);
       setEvents((prev) => prev.map((e) => (e.id === eventId ? res.event : e)));
     } finally {
       setBusy(false);
@@ -80,7 +80,7 @@ export default function ClubsScreen() {
     if (!clubName.trim() || !institution.trim() || !description.trim()) return;
     setBusy(true);
     try {
-      const res = await api.createClub(token, {
+      const res = await api.createClub({
         name: clubName.trim(),
         city: city.trim() || 'Germany',
         institution: institution.trim(),

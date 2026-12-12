@@ -40,16 +40,16 @@ export default function RewardsScreen() {
   const [feedback, setFeedback] = useState<string | null>(null);
 
   const loadAll = useCallback(async () => {
-    if (!token) return;
+    if (!user) return;
     const [rewRes, vchRes, impRes] = await Promise.all([
-      api.getRewards(token, category),
-      api.getMyVouchers(token),
-      api.getCommunityImpact(token),
+      api.getRewards(category),
+      api.getMyVouchers(user.id),
+      api.getCommunityImpact(),
     ]);
     setRewards(rewRes.rewards);
     setVouchers(vchRes.vouchers);
     setImpact(impRes.impact);
-  }, [token, category]);
+  }, [user, category]);
 
   useEffect(() => {
     loadAll().catch(() => {});
@@ -72,7 +72,7 @@ export default function RewardsScreen() {
     setBusyId(reward.id);
     setFeedback(null);
     try {
-      const res = await api.redeemReward(token, reward.id);
+      const res = await api.redeemReward(reward.id);
       setUser(res.user);
       await loadAll();
       if (res.donated) {

@@ -27,7 +27,7 @@ export default function HomeScreen() {
 
   const loadToday = useCallback(async () => {
     if (!token) return;
-    const res = await api.getTodayHabits(token);
+    const res = await api.getTodayHabits();
     setLogs(res.logs);
     setUser(res.user);
   }, [token, setUser]);
@@ -62,7 +62,7 @@ export default function HomeScreen() {
   const handleAddSteps = async () => {
     setBusy(true);
     try {
-      const res = await api.syncHabit(token, {
+      const res = await api.syncHabit({
         pillar: 'movement',
         value: 1000,
         mode: 'increment',
@@ -87,7 +87,7 @@ export default function HomeScreen() {
           : pillar === 'sleep'
             ? snap.sleepHours
             : snap.screenTimeMinutes;
-      const res = await api.syncHabit(token, {
+      const res = await api.syncHabit({
         pillar,
         value,
         mode: 'set',
@@ -109,7 +109,7 @@ export default function HomeScreen() {
       : [...existing, itemId];
     setBusy(true);
     try {
-      const res = await api.checkinHabit(token, {
+      const res = await api.checkinHabit({
         pillar: 'nutrition',
         checkedItems: next,
       });
@@ -124,7 +124,7 @@ export default function HomeScreen() {
   const handleDirectCheckin = async (pillar: 'sleep' | 'screen_time', value: number) => {
     setBusy(true);
     try {
-      const res = await api.checkinHabit(token, { pillar, value });
+      const res = await api.checkinHabit({ pillar, value });
       setLogs((prev) => prev.map((l) => (l.pillar === pillar ? res.log : l)));
       setUser(res.user);
       showRewardToast(res.pointsEarned);

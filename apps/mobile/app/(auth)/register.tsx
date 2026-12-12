@@ -43,17 +43,25 @@ export default function RegisterScreen() {
       setError('Please accept the EU GDPR data processing consent.');
       return;
     }
+    if (!email.trim() || password.length < 6) {
+      setError('Please enter a valid email and a password of at least 6 characters.');
+      return;
+    }
     setBusy(true);
     try {
-      await register({
+      const result = await register({
         email: email.trim(),
         password,
-        displayName: displayName.trim(),
+        displayName: displayName.trim() || 'getit! Member',
         dateOfBirth: dateOfBirth.trim(),
         gdprConsentAccepted: gdprConsent,
         healthPermissions: permissions,
       });
-      router.replace('/(auth)/onboarding');
+      if (result.needsEmailConfirmation) {
+        router.replace({ pathname: '/(auth)/verify-email', params: { email: email.trim() } });
+      } else {
+        router.replace('/(auth)/onboarding');
+      }
     } catch (e: unknown) {
       setError(e instanceof Error ? e.message : 'Registration failed');
     } finally {
