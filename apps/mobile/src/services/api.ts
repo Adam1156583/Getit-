@@ -12,6 +12,7 @@ import {
   Reward,
   RewardCategory,
   RunningClub,
+  SponsoredChallengeWithState,
   SubscriptionTier,
   UserProfile,
   Voucher,
@@ -162,6 +163,45 @@ export const api = {
     });
     throwIfError(error);
     return { user: mapProfile(data) };
+  },
+
+  updateHabitPreferences: async (
+    selectedPillars: HabitPillar[],
+    pillarTargets: Partial<PillarTargets>
+  ): Promise<{ user: UserProfile }> => {
+    const { data, error } = await supabase.rpc('update_habit_preferences', {
+      p_pillars: selectedPillars,
+      p_targets: pillarTargets,
+    });
+    throwIfError(error);
+    return { user: mapProfile(data) };
+  },
+
+  getActiveChallenges: async (): Promise<{ challenges: SponsoredChallengeWithState[] }> => {
+    const { data, error } = await supabase.rpc('get_active_challenges');
+    throwIfError(error);
+    return { challenges: (data ?? []) as unknown as SponsoredChallengeWithState[] };
+  },
+
+  joinSponsoredChallenge: async (challengeId: string): Promise<void> => {
+    const { error } = await supabase.rpc('join_sponsored_challenge', {
+      p_challenge_id: challengeId,
+    });
+    throwIfError(error);
+  },
+
+  claimSponsoredChallenge: async (
+    challengeId: string
+  ): Promise<{ bonusAwarded: number; user: UserProfile }> => {
+    const { data, error } = await supabase.rpc('claim_sponsored_challenge', {
+      p_challenge_id: challengeId,
+    });
+    throwIfError(error);
+    const payload = data as { bonusAwarded: number; user: unknown };
+    return {
+      bonusAwarded: Number(payload.bonusAwarded ?? 0),
+      user: mapProfile(payload.user),
+    };
   },
 
   getLedger: async (userId: string): Promise<{ entries: PointsLedgerEntry[] }> => {

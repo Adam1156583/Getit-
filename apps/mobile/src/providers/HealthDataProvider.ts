@@ -1,3 +1,4 @@
+import { Platform } from 'react-native';
 import { HealthPermissions, HealthSource } from '@getit/shared';
 
 export interface HealthSyncSnapshot {
@@ -77,4 +78,23 @@ export class GoogleHealthConnectProvider implements IHealthDataProvider {
   async readDailySnapshot(): Promise<HealthSyncSnapshot> {
     return new MockHealthProvider('google').readDailySnapshot();
   }
+}
+
+export function getPlatformHealthProvider(): IHealthDataProvider {
+  if (Platform.OS === 'ios') return new AppleHealthKitProvider();
+  if (Platform.OS === 'android') return new GoogleHealthConnectProvider();
+  return new MockHealthProvider('apple');
+}
+
+export function getHealthIntegrationStatus(): {
+  mode: 'native_ready' | 'web_simulator';
+  label: string;
+} {
+  if (Platform.OS === 'ios') {
+    return { mode: 'native_ready', label: 'Apple HealthKit Bridge Ready (EAS Build)' };
+  }
+  if (Platform.OS === 'android') {
+    return { mode: 'native_ready', label: 'Google Health Connect Bridge Ready (EAS Build)' };
+  }
+  return { mode: 'web_simulator', label: 'Web Demo Health Simulator' };
 }

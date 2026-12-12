@@ -3,9 +3,10 @@ import { Pressable, RefreshControl, ScrollView, Text, View } from 'react-native'
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Redirect, useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
-import { DailyHabitLog } from '@getit/shared';
+import { DailyHabitLog, SponsoredChallengeWithState } from '@getit/shared';
 import { AdBanner } from '../../src/components/AdBanner';
 import { BrandLogo } from '../../src/components/BrandLogo';
+import { Button } from '../../src/components/Button';
 import { Card } from '../../src/components/Card';
 import { LimeBadge } from '../../src/components/LimeBadge';
 import { PillarCard } from '../../src/components/PillarCard';
@@ -21,15 +22,20 @@ export default function HomeScreen() {
   const { lang, toggleLang, t } = useLanguage();
 
   const [logs, setLogs] = useState<DailyHabitLog[]>([]);
+  const [challenges, setChallenges] = useState<SponsoredChallengeWithState[]>([]);
   const [busy, setBusy] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
   const [bannerMsg, setBannerMsg] = useState<string | null>(null);
 
   const loadToday = useCallback(async () => {
     if (!token) return;
-    const res = await api.getTodayHabits();
-    setLogs(res.logs);
-    setUser(res.user);
+    const [habitRes, chalRes] = await Promise.all([
+      api.getTodayHabits(),
+      api.getActiveChallenges(),
+    ]);
+    setLogs(habitRes.logs);
+    setUser(habitRes.user);
+    setChallenges(chalRes.challenges);
   }, [token, setUser]);
 
   useEffect(() => {
@@ -71,6 +77,7 @@ export default function HomeScreen() {
       setLogs((prev) => prev.map((l) => (l.pillar === 'movement' ? res.log : l)));
       setUser(res.user);
       showRewardToast(res.pointsEarned);
+      api.getActiveChallenges().then((c) => setChallenges(c.challenges)).catch(() => {});
     } finally {
       setBusy(false);
     }
@@ -96,6 +103,7 @@ export default function HomeScreen() {
       setLogs((prev) => prev.map((l) => (l.pillar === pillar ? res.log : l)));
       setUser(res.user);
       showRewardToast(res.pointsEarned);
+      api.getActiveChallenges().then((c) => setChallenges(c.challenges)).catch(() => {});
     } finally {
       setBusy(false);
     }
@@ -116,6 +124,7 @@ export default function HomeScreen() {
       setLogs((prev) => prev.map((l) => (l.pillar === 'nutrition' ? res.log : l)));
       setUser(res.user);
       showRewardToast(res.pointsEarned);
+      api.getActiveChallenges().then((c) => setChallenges(c.challenges)).catch(() => {});
     } finally {
       setBusy(false);
     }
@@ -128,6 +137,31 @@ export default function HomeScreen() {
       setLogs((prev) => prev.map((l) => (l.pillar === pillar ? res.log : l)));
       setUser(res.user);
       showRewardToast(res.pointsEarned);
+      api.getActiveChallenges().then((c) => setChallenges(c.challenges)).catch(() => {});
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleJoinChallenge = async (challengeId: string) => {
+    setBusy(true);
+    try {
+      await api.joinSponsoredChallenge(challengeId);
+      const chalRes = await api.getActiveChallenges();
+      setChallenges(chalRes.challenges);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleClaimChallenge = async (challengeId: string) => {
+    setBusy(true);
+    try {
+      const res = await api.claimSponsoredChallenge(challengeId);
+      setUser(res.user);
+      showRewardToast(res.bonusAwarded);
+      const chalRes = await api.getActiveChallenges();
+      setChallenges(chalRes.challenges);
     } finally {
       setBusy(false);
     }
@@ -236,6 +270,49 @@ export default function HomeScreen() {
             onLogScreenTime={(mins) => handleDirectCheckin('screen_time', mins)}
           />
         ))}
+
+        {/* Partner Sponsored Challenges */}
+        {challenges.length > 0 && (
+          <View style={{ gap: 12, marginTop: 6 }}>
+            <Text style={{ fontSize: 19, fontWeight: '900', color: COLORS.dark }}>
+              {lang === 'de' ? 'Gesponserte Challenges' : 'Sponsored Challenges'}
+            </Text>
+            {challenges.map((chal) => (
+              <Card key={chal.id} style={{ gap: 10 }}>
+                <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
+                  <LimeBadge label={chal.partnerName} variant="dark" />
+                  <LimeBadge label={`+${chal.bonusPoints} pts`} variant="lime" />
+                </View>
+                <Text style={{ fontSize: 16, fontWeight: '800', color: COLORS.dark }}>{chal.title}</Text>
+                <Text style={{ fontSize: 12, color: COLORS.textSecondary }}>{chal.goalDescription}</Text>
+                <Text style={{ fontSize: 11, fontWeight: '700', color: COLORS.sage }}>
+                  {chal.participantsCount} participants • Pillar: {chal.pillar}
+                </Text>
+                {chal.completed ? (
+                  <LimeBadge label="Bonus Claimed ✓" variant="lime" />
+                ) : !chal.joined ? (
+                  <Button
+                    title={lang === 'de' ? 'Challenge beitreten' : 'Join Challenge'}
+                    onPress={() => handleJoinChallenge(chal.id)}
+                    disabled={busy}
+                    variant="dark"
+                  />
+                ) : (
+                  <Button
+                    title={
+                      chal.eligibleToClaim
+                        ? `Claim +${chal.bonusPoints} pts`
+                        : `Complete today's ${chal.pillar} goal to claim`
+                    }
+                    onPress={() => handleClaimChallenge(chal.id)}
+                    disabled={busy || !chal.eligibleToClaim}
+                    variant="lime"
+                  />
+                )}
+              </Card>
+            ))}
+          </View>
+        )}
       </ScrollView>
     </SafeAreaView>
   );

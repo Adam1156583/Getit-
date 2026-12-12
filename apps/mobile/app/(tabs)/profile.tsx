@@ -5,7 +5,10 @@ import { Redirect, useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import {
   ALL_PILLARS,
+  HabitPillar,
+  MIN_SELECTED_PILLARS,
   PILLAR_LABELS,
+  PillarTargets,
   PointsLedgerEntry,
   SubscriptionTier,
   TIER_CONFIG,
@@ -30,6 +33,17 @@ export default function ProfileScreen() {
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [busy, setBusy] = useState(false);
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
+  const [editPillars, setEditPillars] = useState<HabitPillar[]>(user?.selectedPillars ?? ['movement', 'nutrition']);
+  const [editTargets, setEditTargets] = useState<PillarTargets>(
+    user?.pillarTargets ?? { movement: 8000, nutrition: 3, sleep: 7.5, screen_time: 180 }
+  );
+
+  useEffect(() => {
+    if (user) {
+      setEditPillars(user.selectedPillars);
+      setEditTargets(user.pillarTargets);
+    }
+  }, [user]);
 
   const loadLedger = useCallback(async () => {
     if (!user) return;
@@ -79,6 +93,28 @@ export default function ProfileScreen() {
       setUser(res.user);
       const notif = await scheduleDailyHabitReminder(enabled, timeHHMM, lang);
       setStatusMsg(notif.message);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleTogglePillarEdit = (p: HabitPillar) => {
+    setEditPillars((prev) =>
+      prev.includes(p) ? prev.filter((item) => item !== p) : [...prev, p]
+    );
+  };
+
+  const handleSaveHabitPreferences = async () => {
+    if (editPillars.length < MIN_SELECTED_PILLARS) {
+      setStatusMsg(`Select at least ${MIN_SELECTED_PILLARS} habit pillars.`);
+      return;
+    }
+    setBusy(true);
+    setStatusMsg(null);
+    try {
+      const res = await api.updateHabitPreferences(editPillars, editTargets);
+      setUser(res.user);
+      setStatusMsg(lang === 'de' ? 'Tagesziele gespeichert!' : 'Habit pillars & daily targets updated!');
     } finally {
       setBusy(false);
     }
@@ -228,6 +264,109 @@ export default function ProfileScreen() {
               </Text>
             </View>
           ))}
+        </Card>
+
+        {/* Habit Pillars & Daily Goals Editor */}
+        <Card style={{ gap: 12 }}>
+          <Text style={{ fontSize: 17, fontWeight: '800', color: COLORS.dark }}>
+            {lang === 'de' ? 'Bereiche & Tagesziele anpassen' : 'Habit Pillars & Daily Goals'}
+          </Text>
+          <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
+            {ALL_PILLARS.map((p) => {
+              const active = editPillars.includes(p);
+              return (
+                <Pressable
+                  key={p}
+                  onPress={() => handleTogglePillarEdit(p)}
+                  style={{
+                    backgroundColor: active ? COLORS.dark : '#F6F7F4',
+                    borderWidth: 1,
+                    borderColor: active ? COLORS.dark : COLORS.border,
+                    paddingHorizontal: 12,
+                    paddingVertical: 8,
+                    borderRadius: 999,
+                  }}
+                >
+                  <Text style={{ color: active ? COLORS.lime : COLORS.dark, fontSize: 12, fontWeight: '800' }}>
+                    {PILLAR_LABELS[lang][p].title}
+                  </Text>
+                </Pressable>
+              );
+            })}
+          </View>
+
+          <View style={{ gap: 6 }}>
+            <Text style={{ fontSize: 12, fontWeight: '700', color: COLORS.textSecondary }}>
+              Movement target (steps/day): {editTargets.movement}
+            </Text>
+            <View style={{ flexDirection: 'row', gap: 8 }}>
+              {[6000, 8000, 10000].map((v) => (
+                <Pressable
+                  key={v}
+                  onPress={() => setEditTargets((tPrev) => ({ ...tPrev, movement: v }))}
+                  style={{
+                    backgroundColor: editTargets.movement === v ? COLORS.lime : '#F6F7F4',
+                    paddingHorizontal: 12,
+                    paddingVertical: 6,
+                    borderRadius: 999,
+                  }}
+                >
+                  <Text style={{ fontSize: 12, fontWeight: '800', color: COLORS.dark }}>{v}</Text>
+                </Pressable>
+              ))}
+            </View>
+          </View>
+
+          <View style={{ gap: 6 }}>
+            <Text style={{ fontSize: 12, fontWeight: '700', color: COLORS.textSecondary }}>
+              Sleep target (hrs/night): {editTargets.sleep}
+            </Text>
+            <View style={{ flexDirection: 'row', gap: 8 }}>
+              {[7, 7.5, 8].map((v) => (
+                <Pressable
+                  key={v}
+                  onPress={() => setEditTargets((tPrev) => ({ ...tPrev, sleep: v }))}
+                  style={{
+                    backgroundColor: editTargets.sleep === v ? COLORS.lime : '#F6F7F4',
+                    paddingHorizontal: 12,
+                    paddingVertical: 6,
+                    borderRadius: 999,
+                  }}
+                >
+                  <Text style={{ fontSize: 12, fontWeight: '800', color: COLORS.dark }}>{v}h</Text>
+                </Pressable>
+              ))}
+            </View>
+          </View>
+
+          <View style={{ gap: 6 }}>
+            <Text style={{ fontSize: 12, fontWeight: '700', color: COLORS.textSecondary }}>
+              Screen Time limit (min/day): {editTargets.screen_time}
+            </Text>
+            <View style={{ flexDirection: 'row', gap: 8 }}>
+              {[120, 180, 240].map((v) => (
+                <Pressable
+                  key={v}
+                  onPress={() => setEditTargets((tPrev) => ({ ...tPrev, screen_time: v }))}
+                  style={{
+                    backgroundColor: editTargets.screen_time === v ? COLORS.lime : '#F6F7F4',
+                    paddingHorizontal: 12,
+                    paddingVertical: 6,
+                    borderRadius: 999,
+                  }}
+                >
+                  <Text style={{ fontSize: 12, fontWeight: '800', color: COLORS.dark }}>≤{v}m</Text>
+                </Pressable>
+              ))}
+            </View>
+          </View>
+
+          <Button
+            title={lang === 'de' ? 'Ziele speichern' : 'Save Goals'}
+            onPress={handleSaveHabitPreferences}
+            disabled={busy || editPillars.length < MIN_SELECTED_PILLARS}
+            variant="lime"
+          />
         </Card>
 
         {/* Daily Habit Reminders */}
