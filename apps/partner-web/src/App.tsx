@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { Session } from '@supabase/supabase-js';
 import { HabitPillar, Reward, RewardCategory, SponsoredChallenge, Voucher } from '@getit/shared';
-import { Camera, CheckCircle2, LogOut, Plus, QrCode, RefreshCw, Sparkles, Store } from 'lucide-react';
+import { Camera, CheckCircle2, Download, LogOut, Plus, QrCode, RefreshCw, Sparkles, Store } from 'lucide-react';
 import { supabase } from './lib/supabase';
 import { AuthGate } from './components/AuthGate';
 import { PartnerOnboarding } from './components/PartnerOnboarding';
@@ -12,6 +12,16 @@ interface PartnerSummary {
   name: string;
   category: string;
   commissionEurPerRedemption: number;
+}
+
+interface RedemptionHistoryItem {
+  id: string;
+  code: string;
+  rewardTitle: string;
+  partnerName: string;
+  discountLabel: string;
+  redeemedAt: string;
+  commissionRecordedEur: number;
 }
 
 interface DashboardPayload {
@@ -36,6 +46,7 @@ export default function App() {
   const [lang, setLang] = useState<'en' | 'de'>('en');
 
   const [dashboard, setDashboard] = useState<DashboardPayload | null>(null);
+  const [history, setHistory] = useState<RedemptionHistoryItem[]>([]);
   const [loadingDash, setLoadingDash] = useState(false);
   const [scannerOpen, setScannerOpen] = useState(false);
 
@@ -76,10 +87,16 @@ export default function App() {
     if (!session) return;
     setLoadingDash(true);
     try {
-      const { data, error } = await supabase.rpc('partner_get_dashboard');
-      if (error) throw error;
-      const payload = data as unknown as DashboardPayload;
+      const [dashRes, histRes] = await Promise.all([
+        supabase.rpc('partner_get_dashboard'),
+        supabase.rpc('partner_get_redemption_history'),
+      ]);
+      if (dashRes.error) throw dashRes.error;
+      const payload = dashRes.data as unknown as DashboardPayload;
       setDashboard(payload);
+      if (!histRes.error && Array.isArray(histRes.data)) {
+        setHistory(histRes.data as unknown as RedemptionHistoryItem[]);
+      }
       if (payload.partners.length > 0 && !payload.partners.some((p) => p.id === selectedPartnerId)) {
         setSelectedPartnerId(payload.partners[0].id);
       }
@@ -93,6 +110,24 @@ export default function App() {
   useEffect(() => {
     loadDashboard();
   }, [loadDashboard]);
+
+  useEffect(() => {
+    if (!session) return;
+    const channel = supabase
+      .channel('partner-vouchers-feed')
+      .on(
+        'postgres_changes',
+        { event: '*', schema: 'public', table: 'vouchers' },
+        () => {
+          loadDashboard();
+        }
+      )
+      .subscribe();
+
+    return () => {
+      supabase.removeChannel(channel);
+    };
+  }, [session, loadDashboard]);
 
   if (!authReady) {
     return (
@@ -223,6 +258,26 @@ export default function App() {
     } finally {
       setBusy(false);
     }
+  };
+
+  const handleExportCsv = () => {
+    const header = ['Code', 'Offer', 'Partner', 'Discount', 'Redeemed At', 'Commission (EUR)'];
+    const rows = history.map((item) => [
+      item.code,
+      `"${item.rewardTitle.replace(/"/g, '""')}"`,
+      `"${item.partnerName.replace(/"/g, '""')}"`,
+      `"${item.discountLabel.replace(/"/g, '""')}"`,
+      item.redeemedAt ?? '',
+      Number(item.commissionRecordedEur).toFixed(2),
+    ]);
+    const csv = '\uFEFF' + [header.join(','), ...rows.map((r) => r.join(','))].join('\n');
+    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = `getit-partner-redemptions-${new Date().toISOString().slice(0, 10)}.csv`;
+    link.click();
+    URL.revokeObjectURL(url);
   };
 
   return (
@@ -574,6 +629,63 @@ export default function App() {
             </div>
           </section>
         </div>
+
+        {/* Redemption & Commission Ledger */}
+        <section className="rounded-3xl bg-surface border border-border p-6 space-y-4">
+          <div className="flex items-center justify-between gap-4 flex-wrap">
+            <div>
+              <h2 className="font-black text-lg">
+                {lang === 'de' ? 'Einlösungen & Provisions-Verlauf' : 'Redemption & Commission Ledger'}
+              </h2>
+              <p className="text-xs text-muted">
+                Live synced via Supabase Realtime • Ready for accounting export
+              </p>
+            </div>
+            <button
+              onClick={handleExportCsv}
+              disabled={history.length === 0}
+              className="inline-flex items-center gap-2 rounded-full bg-dark px-4 py-2 text-xs font-extrabold text-lime disabled:opacity-40"
+            >
+              <Download className="h-3.5 w-3.5" />
+              Export CSV ({history.length})
+            </button>
+          </div>
+
+          {history.length === 0 ? (
+            <p className="text-xs text-muted">
+              No redeemed vouchers recorded yet for your organization. Validate a code above to record your first commission.
+            </p>
+          ) : (
+            <div className="overflow-x-auto">
+              <table className="w-full text-left text-xs">
+                <thead>
+                  <tr className="border-b border-border text-muted uppercase">
+                    <th className="py-2 pr-4">Code</th>
+                    <th className="py-2 pr-4">Offer</th>
+                    <th className="py-2 pr-4">Partner</th>
+                    <th className="py-2 pr-4">Redeemed</th>
+                    <th className="py-2 text-right">Commission</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {history.map((h) => (
+                    <tr key={h.id} className="border-b border-border/60">
+                      <td className="py-2.5 pr-4 font-mono font-bold text-dark">{h.code}</td>
+                      <td className="py-2.5 pr-4 font-semibold">{h.rewardTitle}</td>
+                      <td className="py-2.5 pr-4 text-muted">{h.partnerName}</td>
+                      <td className="py-2.5 pr-4 text-muted">
+                        {h.redeemedAt ? new Date(h.redeemedAt).toLocaleString() : '-'}
+                      </td>
+                      <td className="py-2.5 text-right font-extrabold text-dark">
+                        €{Number(h.commissionRecordedEur).toFixed(2)}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </section>
       </main>
 
       <QrScannerModal
