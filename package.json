@@ -24,5 +24,10 @@
   },
   "devDependencies": {
     "@playwright/test": "^1.50.1"
+  },
+  "overrides": {
+    "@expo/vector-icons": {
+      "expo-font": "~13.0.4"
+    }
   }
 }
