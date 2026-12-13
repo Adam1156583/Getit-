@@ -265,6 +265,7 @@ export type Database = {
           commission_eur_per_redemption: number
           created_at: string
           id: string
+          is_demo: boolean
           name: string
         }
         ComputedFields: never
@@ -274,6 +275,7 @@ export type Database = {
           commission_eur_per_redemption?: number
           created_at?: string
           id?: string
+          is_demo?: boolean
           name: string
         }
         Update: {
@@ -282,6 +284,7 @@ export type Database = {
           commission_eur_per_redemption?: number
           created_at?: string
           id?: string
+          is_demo?: boolean
           name?: string
         }
         Relationships: []
@@ -863,6 +866,7 @@ export type Database = {
           commission_eur_per_redemption: number
           created_at: string
           id: string
+          is_demo: boolean
           name: string
         }
         SetofOptions: {
@@ -909,6 +913,7 @@ export type Database = {
           commission_eur_per_redemption: number
           created_at: string
           id: string
+          is_demo: boolean
           name: string
         }
         SetofOptions: {

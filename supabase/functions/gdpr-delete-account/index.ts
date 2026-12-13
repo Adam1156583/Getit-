@@ -38,6 +38,13 @@ Deno.serve(async (req: Request) => {
     }
 
     const adminClient = createClient(supabaseUrl, serviceRoleKey);
+    if (authData.user.email) {
+      await adminClient
+        .from('waitlist_signups')
+        .delete()
+        .eq('email', authData.user.email.toLowerCase());
+    }
+
     const { error: deleteErr } = await adminClient.auth.admin.deleteUser(authData.user.id);
     if (deleteErr) {
       return new Response(JSON.stringify({ error: deleteErr.message }), {

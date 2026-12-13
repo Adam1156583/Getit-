@@ -14,7 +14,7 @@ import {
   TIER_CONFIG,
   WeeklyHabitSummary,
   evaluateUserBadges,
-  formatLocalDateKey,
+  formatUtcDateKey,
   isValidReferralCode,
   normalizeReferralCode,
 } from '@getit/shared';
@@ -50,13 +50,23 @@ export default function ProfileScreen() {
     user?.pillarTargets ?? { movement: 8000, nutrition: 3, sleep: 7.5, screen_time: 180 }
   );
 
+  const selectedPillarsKey = user?.selectedPillars.join(',') ?? '';
+  const pillarTargetsKey = user ? JSON.stringify(user.pillarTargets) : '';
+
+  useEffect(() => {
+    if (user?.displayName !== undefined) {
+      setEditDisplayName(user.displayName);
+    }
+  }, [user?.id, user?.displayName]);
+
   useEffect(() => {
     if (user) {
-      setEditDisplayName(user.displayName);
       setEditPillars(user.selectedPillars);
       setEditTargets(user.pillarTargets);
     }
-  }, [user]);
+    // Sync only when server preferences or user identity change, preserving unsaved form edits
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [user?.id, selectedPillarsKey, pillarTargetsKey]);
 
   const loadLedger = useCallback(async () => {
     if (!user?.id) return;
@@ -388,7 +398,7 @@ export default function ProfileScreen() {
 
         {/* Streak & Freezes */}
         {(() => {
-          const protectedToday = user.lastCompletedDate === formatLocalDateKey();
+          const protectedToday = user.lastCompletedDate === formatUtcDateKey();
           return (
             <Card variant="dark" style={{ gap: 10 }}>
               <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>

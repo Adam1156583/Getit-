@@ -40,22 +40,25 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [loading, setLoading] = useState(true);
   const [passwordRecoveryMode, setPasswordRecoveryMode] = useState(false);
   const mountedRef = useRef(true);
+  const loadSeqRef = useRef(0);
 
   const loadSessionProfile = async (accessToken: string | null, userId: string | null) => {
+    const seq = ++loadSeqRef.current;
     if (!mountedRef.current) return;
     if (!accessToken || !userId) {
       setToken(null);
       setUser(null);
       return;
     }
-    setToken(accessToken);
     try {
       const profile = await api.getProfile(userId);
-      if (mountedRef.current) {
+      if (mountedRef.current && seq === loadSeqRef.current) {
+        setToken(accessToken);
         setUser(profile);
       }
     } catch {
-      if (mountedRef.current) {
+      if (mountedRef.current && seq === loadSeqRef.current) {
+        setToken(null);
         setUser(null);
       }
     }
@@ -114,10 +117,15 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     consentVersion?: string;
     healthPermissions: HealthPermissions;
   }): Promise<{ needsEmailConfirmation: boolean; user: UserProfile | null }> => {
+    const emailRedirectTo =
+      typeof window !== 'undefined' && window.location?.origin
+        ? window.location.origin
+        : 'getit://';
     const { data, error } = await supabase.auth.signUp({
       email: payload.email.trim().toLowerCase(),
       password: payload.password,
       options: {
+        emailRedirectTo,
         data: {
           display_name: payload.displayName.trim(),
           date_of_birth: payload.dateOfBirth.trim(),
@@ -183,7 +191,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   };
 
   const logout = async () => {
+    loadSeqRef.current++;
     await supabase.auth.signOut();
+    setPasswordRecoveryMode(false);
     setToken(null);
     setUser(null);
   };

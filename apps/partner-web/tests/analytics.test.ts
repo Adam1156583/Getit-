@@ -134,4 +134,23 @@ describe('@getit/partner-web analytics helpers', () => {
   it('treats whitespace-only ledger queries as unfiltered', () => {
     expect(filterRedemptionHistory(SAMPLE_HISTORY, '   \t  ')).toHaveLength(4);
   });
+
+  it('neutralizes spreadsheet formula-injection triggers in exported CSV cells', () => {
+    const csv = buildRedemptionsCsv([
+      {
+        id: 'inj-1',
+        code: '=CMD|\' /C calc\'!A0',
+        rewardTitle: '+20% Bonus Deal',
+        partnerName: '@EvilOrg',
+        discountLabel: '-15% OFF',
+        redeemedAt: '2026-12-13T10:00:00Z',
+        commissionRecordedEur: 1.5,
+      },
+    ]);
+    const dataLine = csv.slice(1).split('\n')[1];
+    expect(dataLine).toContain('"\'=CMD|\' /C calc\'!A0"');
+    expect(dataLine).toContain('"\'+20% Bonus Deal"');
+    expect(dataLine).toContain('"\'@EvilOrg"');
+    expect(dataLine).toContain('"\'-15% OFF"');
+  });
 });

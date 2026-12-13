@@ -147,6 +147,16 @@ export function formatLocalDateKey(date: Date = new Date()): string {
 }
 
 /**
+ * Formats a Date as YYYY-MM-DD in UTC (matches Postgres current_date on EU servers).
+ */
+export function formatUtcDateKey(date: Date = new Date()): string {
+  const y = date.getUTCFullYear();
+  const m = String(date.getUTCMonth() + 1).padStart(2, '0');
+  const d = String(date.getUTCDate()).padStart(2, '0');
+  return `${y}-${m}-${d}`;
+}
+
+/**
  * Normalizes a referral invite code by trimming, uppercasing, and stripping whitespace.
  */
 export function normalizeReferralCode(raw: string): string {

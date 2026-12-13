@@ -30,6 +30,7 @@ export function PartnerOnboarding({ lang, onLinked, onSignOut }: PartnerOnboardi
     supabase
       .from('partners')
       .select('id, name, category, commission_eur_per_redemption')
+      .eq('is_demo', true)
       .order('name')
       .then(({ data }) => {
         if (data) setPartners(data);

@@ -63,16 +63,23 @@ export function filterRedemptionHistory(
 }
 
 /**
- * Formats redemption ledger items into UTF-8 BOM CSV with proper RFC 4180 quote escaping.
+ * Neutralizes leading formula-injection triggers (=, +, -, @, tab, CR) before RFC 4180 CSV quoting.
+ */
+function sanitizeCsvCell(val: string): string {
+  const safe = /^[ \t]*[=+\-@\t\r]/.test(val) ? `'${val}` : val;
+  return `"${safe.replace(/"/g, '""')}"`;
+}
+
+/**
+ * Formats redemption ledger items into UTF-8 BOM CSV with formula neutralization & RFC 4180 escaping.
  */
 export function buildRedemptionsCsv(history: RedemptionHistoryItem[]): string {
   const header = ['Code', 'Offer', 'Partner', 'Discount', 'Redeemed At', 'Commission (EUR)'];
-  const escapeCell = (val: string) => `"${val.replace(/"/g, '""')}"`;
   const rows = history.map((item) => [
-    escapeCell(item.code),
-    escapeCell(item.rewardTitle),
-    escapeCell(item.partnerName),
-    escapeCell(item.discountLabel),
+    sanitizeCsvCell(item.code),
+    sanitizeCsvCell(item.rewardTitle),
+    sanitizeCsvCell(item.partnerName),
+    sanitizeCsvCell(item.discountLabel),
     item.redeemedAt ?? '',
     Number(item.commissionRecordedEur ?? 0).toFixed(2),
   ]);

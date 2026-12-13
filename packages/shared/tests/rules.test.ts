@@ -18,6 +18,7 @@ import {
   extractVoucherCode,
   formatBattleTimeRemaining,
   formatLocalDateKey,
+  formatUtcDateKey,
   getTimeOfDayGreeting,
   isAtLeast16,
   isHabitCompleted,
@@ -115,6 +116,12 @@ describe('@getit/shared domain rules', () => {
   it('formats local date keys with zero-padded month and day', () => {
     expect(formatLocalDateKey(new Date(2026, 0, 5, 23, 55, 0))).toBe('2026-01-05');
     expect(formatLocalDateKey(new Date(2026, 11, 12, 0, 15, 0))).toBe('2026-12-12');
+  });
+
+  it('formats UTC date keys matching server current_date across midnight boundaries', () => {
+    expect(formatUtcDateKey(new Date('2026-12-12T23:30:00Z'))).toBe('2026-12-12');
+    expect(formatUtcDateKey(new Date('2026-12-13T00:15:00Z'))).toBe('2026-12-13');
+    expect(formatUtcDateKey(new Date('2026-01-05T00:00:00Z'))).toBe('2026-01-05');
   });
 
   it('normalizes and validates GETIT-XXXXXX referral codes', () => {
