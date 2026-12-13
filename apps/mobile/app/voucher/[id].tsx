@@ -32,18 +32,27 @@ export default function VoucherDetailScreen() {
   }, [user?.id, id]);
 
   useEffect(() => {
+    let cancelled = false;
     loadVoucher()
       .catch((err: unknown) => {
-        setErrorMsg(
-          err instanceof Error
-            ? err.message
-            : isDe
-              ? 'Gutschein konnte nicht geladen werden.'
-              : 'Unable to load voucher.'
-        );
+        if (!cancelled) {
+          setErrorMsg(
+            err instanceof Error
+              ? err.message
+              : isDe
+                ? 'Gutschein konnte nicht geladen werden.'
+                : 'Unable to load voucher.'
+          );
+        }
       })
-      .finally(() => setLoading(false));
-  }, [loadVoucher, isDe]);
+      .finally(() => {
+        if (!cancelled) setLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [loadVoucher]);
 
   useEffect(() => {
     if (!id) return;
@@ -95,7 +104,13 @@ export default function VoucherDetailScreen() {
     <SafeAreaView style={{ flex: 1, backgroundColor: COLORS.canvas }}>
       <ScrollView contentContainerStyle={{ padding: 20, gap: 16, maxWidth: 520, alignSelf: 'center', width: '100%' }}>
         <Pressable
-          onPress={() => router.back()}
+          onPress={() => {
+            if (router.canGoBack()) {
+              router.back();
+            } else {
+              router.replace('/(tabs)/rewards');
+            }
+          }}
           style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}
         >
           <Ionicons name="arrow-back" size={22} color={COLORS.dark} />

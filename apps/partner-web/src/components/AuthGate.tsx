@@ -28,12 +28,14 @@ export function AuthGate({ lang, onToggleLang }: AuthGateProps) {
     setInfo(null);
     setBusy(true);
 
+    const redirectUrl = new URL(import.meta.env.BASE_URL || '/', window.location.origin).toString();
+
     try {
       if (mode === 'forgot') {
         const { error: err } = await supabase.auth.resetPasswordForEmail(
           email.trim().toLowerCase(),
           {
-            redirectTo: window.location.origin,
+            redirectTo: redirectUrl,
           }
         );
         if (err) throw err;
@@ -68,6 +70,7 @@ export function AuthGate({ lang, onToggleLang }: AuthGateProps) {
           email: email.trim().toLowerCase(),
           password,
           options: {
+            emailRedirectTo: redirectUrl,
             data: {
               display_name: displayName.trim() || 'Partner Staff',
               date_of_birth: dob.trim(),

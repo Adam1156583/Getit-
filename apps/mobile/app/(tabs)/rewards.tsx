@@ -84,6 +84,9 @@ export default function RewardsScreen() {
   if (!user || !token) {
     return <Redirect href="/(auth)/welcome" />;
   }
+  if (!user.onboardingCompleted) {
+    return <Redirect href="/(auth)/onboarding" />;
+  }
 
   const handleRefresh = async () => {
     setRefreshing(true);
@@ -106,7 +109,11 @@ export default function RewardsScreen() {
       setUser(res.user);
       await loadAll();
       if (res.donated) {
-        setFeedback(`Thank you! Donated ${reward.pointsCost} pts to ${reward.partnerName}.`);
+        setFeedback(
+          lang === 'de'
+            ? `Danke! ${reward.pointsCost} Pkt an ${reward.partnerName} gespendet.`
+            : `Thank you! Donated ${reward.pointsCost} pts to ${reward.partnerName}.`
+        );
       } else if (res.voucher) {
         router.push(`/voucher/${res.voucher.id}`);
       }
@@ -276,13 +283,15 @@ export default function RewardsScreen() {
                   <Button
                     title={
                       !affordable
-                        ? `Need ${reward.pointsCost - user.pointsBalance} more pts`
+                        ? lang === 'de'
+                          ? `Noch ${reward.pointsCost - user.pointsBalance} Pkt nötig`
+                          : `Need ${reward.pointsCost - user.pointsBalance} more pts`
                         : isDonation
                           ? t('donatePoints')
                           : t('redeemNow')
                     }
                     onPress={() => handleRedeem(reward)}
-                    disabled={!affordable || busyId === reward.id}
+                    disabled={!affordable || busyId !== null}
                     loading={busyId === reward.id}
                     variant={isDonation ? 'dark' : 'lime'}
                   />
@@ -294,12 +303,19 @@ export default function RewardsScreen() {
         ) : (
           <>
             <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 8 }}>
-              {(['all', 'active', 'redeemed', 'expired'] as const).map((statusKey) => {
-                const active = voucherFilter === statusKey;
+              {(
+                [
+                  { id: 'all', en: 'All', de: 'Alle' },
+                  { id: 'active', en: 'Active', de: 'Aktiv' },
+                  { id: 'redeemed', en: 'Redeemed', de: 'Eingelöst' },
+                  { id: 'expired', en: 'Expired', de: 'Abgelaufen' },
+                ] as const
+              ).map((opt) => {
+                const active = voucherFilter === opt.id;
                 return (
                   <Pressable
-                    key={statusKey}
-                    onPress={() => setVoucherFilter(statusKey)}
+                    key={opt.id}
+                    onPress={() => setVoucherFilter(opt.id)}
                     style={{
                       backgroundColor: active ? COLORS.dark : COLORS.surface,
                       borderWidth: 1,
@@ -314,10 +330,9 @@ export default function RewardsScreen() {
                         color: active ? COLORS.lime : COLORS.dark,
                         fontWeight: '800',
                         fontSize: 12,
-                        textTransform: 'capitalize',
                       }}
                     >
-                      {statusKey}
+                      {lang === 'de' ? opt.de : opt.en}
                     </Text>
                   </Pressable>
                 );
@@ -328,7 +343,9 @@ export default function RewardsScreen() {
               <Card>
                 <Text style={{ fontSize: 14, color: COLORS.textSecondary }}>
                   {vouchers.length === 0
-                    ? 'No vouchers yet. Redeem points in the Marketplace to generate your first QR code!'
+                    ? lang === 'de'
+                      ? 'Noch keine Gutscheine. Löse Punkte im Marktplatz ein, um deinen ersten QR-Code zu erstellen!'
+                      : 'No vouchers yet. Redeem points in the Marketplace to generate your first QR code!'
                     : lang === 'de'
                       ? 'Keine Gutscheine mit diesem Status.'
                       : 'No vouchers with this status.'}

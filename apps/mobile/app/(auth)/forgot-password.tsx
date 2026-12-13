@@ -13,7 +13,7 @@ import { COLORS } from '../../src/theme/tokens';
 export default function ForgotPasswordScreen() {
   const router = useRouter();
   const { requestPasswordReset } = useAuth();
-  const { t } = useLanguage();
+  const { lang, t } = useLanguage();
 
   const [email, setEmail] = useState('');
   const [busy, setBusy] = useState(false);
@@ -24,7 +24,9 @@ export default function ForgotPasswordScreen() {
     setError(null);
     setMsg(null);
     if (!email.trim()) {
-      setError('Please enter your email address.');
+      setError(
+        lang === 'de' ? 'Bitte gib deine E-Mail-Adresse ein.' : 'Please enter your email address.'
+      );
       return;
     }
     setBusy(true);
@@ -42,9 +44,20 @@ export default function ForgotPasswordScreen() {
     <SafeAreaView style={{ flex: 1, backgroundColor: COLORS.canvas }}>
       <ScrollView contentContainerStyle={{ padding: 20, gap: 18, maxWidth: 520, alignSelf: 'center', width: '100%' }}>
         <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
-          <Pressable onPress={() => router.back()} style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+          <Pressable
+            onPress={() => {
+              if (router.canGoBack()) {
+                router.back();
+              } else {
+                router.replace('/(auth)/welcome');
+              }
+            }}
+            style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}
+          >
             <Ionicons name="arrow-back" size={20} color={COLORS.dark} />
-            <Text style={{ fontWeight: '700', color: COLORS.dark }}>Back</Text>
+            <Text style={{ fontWeight: '700', color: COLORS.dark }}>
+              {lang === 'de' ? 'Zurück' : 'Back'}
+            </Text>
           </Pressable>
           <BrandLogo size="sm" />
         </View>

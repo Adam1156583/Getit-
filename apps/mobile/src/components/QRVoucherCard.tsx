@@ -33,25 +33,36 @@ export function QRVoucherCard({ voucher }: QRVoucherCardProps) {
     };
   }, []);
 
+  const effectiveStatus =
+    voucher.status === 'active' && new Date(voucher.expiresAt).getTime() <= nowMs
+      ? 'expired'
+      : voucher.status;
+
   useEffect(() => {
-    if (voucher.status !== 'active') return;
+    if (effectiveStatus !== 'active') return;
     const timer = setInterval(() => setNowMs(Date.now()), 1000);
     return () => clearInterval(timer);
-  }, [voucher.status]);
+  }, [effectiveStatus]);
+
+  const canWebCopy =
+    Platform.OS === 'web' && typeof navigator !== 'undefined' && Boolean(navigator.clipboard);
 
   const handleCopy = async () => {
-    if (Platform.OS === 'web' && typeof navigator !== 'undefined' && navigator.clipboard) {
-      await navigator.clipboard.writeText(voucher.code).catch(() => {});
+    if (!canWebCopy) return;
+    try {
+      await navigator.clipboard.writeText(voucher.code);
+      setCopied(true);
+      if (copyTimerRef.current) clearTimeout(copyTimerRef.current);
+      copyTimerRef.current = setTimeout(() => setCopied(false), 2000);
+    } catch {
+      // Ignore clipboard write refusal
     }
-    setCopied(true);
-    if (copyTimerRef.current) clearTimeout(copyTimerRef.current);
-    copyTimerRef.current = setTimeout(() => setCopied(false), 2000);
   };
 
   const badgeVariant =
-    voucher.status === 'active'
+    effectiveStatus === 'active'
       ? 'lime'
-      : voucher.status === 'redeemed'
+      : effectiveStatus === 'redeemed'
         ? 'dark'
         : 'muted';
 
@@ -59,7 +70,7 @@ export function QRVoucherCard({ voucher }: QRVoucherCardProps) {
     <Card style={{ alignItems: 'center', gap: 14, padding: 22 }}>
       <View style={{ flexDirection: 'row', justifyContent: 'space-between', width: '100%', alignItems: 'center' }}>
         <LimeBadge label={voucher.discountLabel} variant="dark" />
-        <LimeBadge label={voucher.status.toUpperCase()} variant={badgeVariant} />
+        <LimeBadge label={effectiveStatus.toUpperCase()} variant={badgeVariant} />
       </View>
 
       <Text style={{ fontSize: 20, fontWeight: '900', color: COLORS.dark, textAlign: 'center' }}>
@@ -96,18 +107,20 @@ export function QRVoucherCard({ voucher }: QRVoucherCardProps) {
         <Text style={{ fontSize: 18, fontWeight: '900', letterSpacing: 1.4, color: COLORS.dark }}>
           {voucher.code}
         </Text>
-        <Text style={{ fontSize: 11, color: COLORS.sage, fontWeight: '700', marginTop: 2 }}>
-          {copied
-            ? lang === 'de'
-              ? 'In die Zwischenablage kopiert!'
-              : 'Copied to clipboard!'
-            : lang === 'de'
-              ? 'Zum Kopieren antippen'
-              : 'Tap code to copy'}
-        </Text>
+        {canWebCopy && (
+          <Text style={{ fontSize: 11, color: COLORS.sage, fontWeight: '700', marginTop: 2 }}>
+            {copied
+              ? lang === 'de'
+                ? 'In die Zwischenablage kopiert!'
+                : 'Copied to clipboard!'
+              : lang === 'de'
+                ? 'Zum Kopieren antippen'
+                : 'Tap code to copy'}
+          </Text>
+        )}
       </Pressable>
 
-      {voucher.status === 'active' ? (
+      {effectiveStatus === 'active' ? (
         <View style={{ alignItems: 'center' }}>
           <Text style={{ fontSize: 11, fontWeight: '700', color: COLORS.textSecondary }}>
             {lang === 'de' ? 'GÜLTIG FÜR' : 'EXPIRES IN'}
@@ -118,7 +131,7 @@ export function QRVoucherCard({ voucher }: QRVoucherCardProps) {
         </View>
       ) : (
         <Text style={{ fontSize: 13, fontWeight: '700', color: COLORS.sage }}>
-          {voucher.status === 'redeemed' && voucher.redeemedAt
+          {effectiveStatus === 'redeemed' && voucher.redeemedAt
             ? lang === 'de'
               ? `Eingelöst am ${new Date(voucher.redeemedAt).toLocaleString()}`
               : `Redeemed on ${new Date(voucher.redeemedAt).toLocaleString()}`

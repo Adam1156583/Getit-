@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { Pressable, ScrollView, Text, TextInput, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useRouter } from 'expo-router';
+import { PILLAR_LABELS } from '@getit/shared';
 import { BrandLogo } from '../../src/components/BrandLogo';
 import { Button } from '../../src/components/Button';
 import { Card } from '../../src/components/Card';
@@ -22,8 +23,16 @@ export default function WelcomeScreen() {
   const [error, setError] = useState<string | null>(null);
 
   const handleSignIn = async () => {
-    setBusy(true);
     setError(null);
+    if (!email.trim() || !password) {
+      setError(
+        lang === 'de'
+          ? 'Bitte E-Mail-Adresse und Passwort eingeben.'
+          : 'Please enter your email address and password.'
+      );
+      return;
+    }
+    setBusy(true);
     try {
       const u = await login(email.trim(), password);
       router.replace(u.onboardingCompleted ? '/(tabs)' : '/(auth)/onboarding');
@@ -58,10 +67,10 @@ export default function WelcomeScreen() {
             {t('subTagline')}
           </Text>
           <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: 4 }}>
-            <LimeBadge label="1. Movement" variant="muted" />
-            <LimeBadge label="2. Nutrition" variant="muted" />
-            <LimeBadge label="3. Sleep" variant="muted" />
-            <LimeBadge label="4. Screen Time" variant="muted" />
+            <LimeBadge label={`1. ${PILLAR_LABELS[lang].movement.title}`} variant="muted" />
+            <LimeBadge label={`2. ${PILLAR_LABELS[lang].nutrition.title}`} variant="muted" />
+            <LimeBadge label={`3. ${PILLAR_LABELS[lang].sleep.title}`} variant="muted" />
+            <LimeBadge label={`4. ${PILLAR_LABELS[lang].screen_time.title}`} variant="muted" />
           </View>
         </Card>
 

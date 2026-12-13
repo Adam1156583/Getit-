@@ -84,6 +84,9 @@ export default function ClubsScreen() {
   if (!user || !token) {
     return <Redirect href="/(auth)/welcome" />;
   }
+  if (!user.onboardingCompleted) {
+    return <Redirect href="/(auth)/onboarding" />;
+  }
 
   const handleRefresh = async () => {
     setRefreshing(true);
@@ -347,10 +350,11 @@ export default function ClubsScreen() {
 
               <View style={{ flexDirection: 'row', gap: 14, marginTop: 4 }}>
                 <Text style={{ fontSize: 12, fontWeight: '700', color: COLORS.dark }}>
-                  <Ionicons name="footsteps" size={13} /> {club.weeklySteps.toLocaleString()} steps/wk
+                  <Ionicons name="footsteps" size={13} /> {club.weeklySteps.toLocaleString()}{' '}
+                  {lang === 'de' ? 'Schritte/Wo.' : 'steps/wk'}
                 </Text>
                 <Text style={{ fontSize: 12, fontWeight: '700', color: COLORS.sage }}>
-                  {club.weeklyPoints.toLocaleString()} club pts
+                  {club.weeklyPoints.toLocaleString()} {lang === 'de' ? 'Club-Pkt' : 'club pts'}
                 </Text>
               </View>
             </Card>
@@ -432,36 +436,51 @@ export default function ClubsScreen() {
             />
           </Card>
         )}
-        {events.map((evt) => (
-          <Card key={evt.id} style={{ gap: 8 }}>
-            <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-start', gap: 10 }}>
-              <View style={{ flex: 1 }}>
-                <Text style={{ fontSize: 15, fontWeight: '800', color: COLORS.dark }}>{evt.title}</Text>
-                <Text style={{ fontSize: 12, color: COLORS.textSecondary, marginTop: 2 }}>
-                  {evt.clubName} • {evt.location}
-                </Text>
-                <Text style={{ fontSize: 11, color: COLORS.sage, marginTop: 2 }}>
-                  {new Date(evt.dateTime).toLocaleDateString()} • {evt.rsvpCount} going
-                  {evt.sponsorName ? ` • Sponsored by ${evt.sponsorName}` : ''}
-                </Text>
+        {events.map((evt) => {
+          const isPast = new Date(evt.dateTime).getTime() <= Date.now();
+          return (
+            <Card key={evt.id} style={{ gap: 8 }}>
+              <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-start', gap: 10 }}>
+                <View style={{ flex: 1 }}>
+                  <Text style={{ fontSize: 15, fontWeight: '800', color: COLORS.dark }}>{evt.title}</Text>
+                  <Text style={{ fontSize: 12, color: COLORS.textSecondary, marginTop: 2 }}>
+                    {evt.clubName} • {evt.location}
+                  </Text>
+                  <Text style={{ fontSize: 11, color: COLORS.sage, marginTop: 2 }}>
+                    {new Date(evt.dateTime).toLocaleDateString()} • {evt.rsvpCount}{' '}
+                    {lang === 'de' ? 'Zusagen' : 'going'}
+                    {evt.sponsorName
+                      ? lang === 'de'
+                        ? ` • Gesponsert von ${evt.sponsorName}`
+                        : ` • Sponsored by ${evt.sponsorName}`
+                      : ''}
+                  </Text>
+                </View>
+                <Pressable
+                  disabled={busy || isPast}
+                  onPress={() => handleRsvp(evt.id)}
+                  style={{
+                    backgroundColor: isPast ? '#EEF1EC' : evt.userRsvped ? COLORS.lime : '#F0F3EC',
+                    opacity: isPast ? 0.65 : 1,
+                    paddingHorizontal: 14,
+                    paddingVertical: 8,
+                    borderRadius: 999,
+                  }}
+                >
+                  <Text style={{ color: COLORS.dark, fontWeight: '800', fontSize: 12 }}>
+                    {isPast
+                      ? lang === 'de'
+                        ? 'Vergangen'
+                        : 'Past'
+                      : evt.userRsvped
+                        ? `✓ ${t('rsvped')}`
+                        : t('rsvp')}
+                  </Text>
+                </Pressable>
               </View>
-              <Pressable
-                disabled={busy}
-                onPress={() => handleRsvp(evt.id)}
-                style={{
-                  backgroundColor: evt.userRsvped ? COLORS.lime : '#F0F3EC',
-                  paddingHorizontal: 14,
-                  paddingVertical: 8,
-                  borderRadius: 999,
-                }}
-              >
-                <Text style={{ color: COLORS.dark, fontWeight: '800', fontSize: 12 }}>
-                  {evt.userRsvped ? `✓ ${t('rsvped')}` : t('rsvp')}
-                </Text>
-              </Pressable>
-            </View>
-          </Card>
-        ))}
+            </Card>
+          );
+        })}
       </ScrollView>
     </SafeAreaView>
   );

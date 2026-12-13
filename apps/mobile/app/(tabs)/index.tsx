@@ -38,9 +38,12 @@ export default function HomeScreen() {
   const [bannerMsg, setBannerMsg] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const toastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const mountedRef = useRef(true);
 
   useEffect(() => {
+    mountedRef.current = true;
     return () => {
+      mountedRef.current = false;
       if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
     };
   }, []);
@@ -113,8 +116,8 @@ export default function HomeScreen() {
       setLogs((prev) => prev.map((l) => (l.pillar === 'movement' ? res.log : l)));
       setUser(res.user);
       showRewardToast(res.pointsEarned);
-      api.getActiveChallenges().then((c) => setChallenges(c.challenges)).catch(() => {});
-      api.getWeeklySummary().then(setWeeklySummary).catch(() => {});
+      api.getActiveChallenges().then((c) => { if (mountedRef.current) setChallenges(c.challenges); }).catch(() => {});
+      api.getWeeklySummary().then((s) => { if (mountedRef.current) setWeeklySummary(s); }).catch(() => {});
     } catch (err: unknown) {
       setErrorMsg(err instanceof Error ? err.message : 'Unable to update steps');
     } finally {
@@ -143,8 +146,8 @@ export default function HomeScreen() {
       setLogs((prev) => prev.map((l) => (l.pillar === pillar ? res.log : l)));
       setUser(res.user);
       showRewardToast(res.pointsEarned);
-      api.getActiveChallenges().then((c) => setChallenges(c.challenges)).catch(() => {});
-      api.getWeeklySummary().then(setWeeklySummary).catch(() => {});
+      api.getActiveChallenges().then((c) => { if (mountedRef.current) setChallenges(c.challenges); }).catch(() => {});
+      api.getWeeklySummary().then((s) => { if (mountedRef.current) setWeeklySummary(s); }).catch(() => {});
     } catch (err: unknown) {
       setErrorMsg(err instanceof Error ? err.message : 'Unable to sync health data');
     } finally {
@@ -168,8 +171,8 @@ export default function HomeScreen() {
       setLogs((prev) => prev.map((l) => (l.pillar === 'nutrition' ? res.log : l)));
       setUser(res.user);
       showRewardToast(res.pointsEarned);
-      api.getActiveChallenges().then((c) => setChallenges(c.challenges)).catch(() => {});
-      api.getWeeklySummary().then(setWeeklySummary).catch(() => {});
+      api.getActiveChallenges().then((c) => { if (mountedRef.current) setChallenges(c.challenges); }).catch(() => {});
+      api.getWeeklySummary().then((s) => { if (mountedRef.current) setWeeklySummary(s); }).catch(() => {});
     } catch (err: unknown) {
       setErrorMsg(err instanceof Error ? err.message : 'Unable to save nutrition check-in');
     } finally {
@@ -185,8 +188,8 @@ export default function HomeScreen() {
       setLogs((prev) => prev.map((l) => (l.pillar === pillar ? res.log : l)));
       setUser(res.user);
       showRewardToast(res.pointsEarned);
-      api.getActiveChallenges().then((c) => setChallenges(c.challenges)).catch(() => {});
-      api.getWeeklySummary().then(setWeeklySummary).catch(() => {});
+      api.getActiveChallenges().then((c) => { if (mountedRef.current) setChallenges(c.challenges); }).catch(() => {});
+      api.getWeeklySummary().then((s) => { if (mountedRef.current) setWeeklySummary(s); }).catch(() => {});
     } catch (err: unknown) {
       setErrorMsg(err instanceof Error ? err.message : 'Unable to save habit check-in');
     } finally {

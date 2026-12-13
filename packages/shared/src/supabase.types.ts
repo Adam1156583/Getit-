@@ -1192,6 +1192,84 @@ export type Database = {
           isSetofReturn: false
         }
       }
+      update_health_permissions: {
+        Args: { p_permissions: Json }
+        Returns: {
+          ad_free: boolean
+          age_verified_16_plus: boolean
+          club_id: string | null
+          consent_version: string
+          created_at: string
+          daily_reminder_enabled: boolean
+          daily_reminder_time: string
+          date_of_birth: string
+          display_name: string
+          email: string
+          eu_region: string
+          gdpr_consent_at: string
+          health_data_consent_at: string | null
+          health_permissions: NonNullable<Json>
+          id: string
+          last_completed_date: string | null
+          longest_streak: number
+          onboarding_completed: boolean
+          pillar_targets: NonNullable<Json>
+          points_balance: number
+          referral_code: string
+          referred_by: string | null
+          role: string
+          selected_pillars: string[]
+          streak_count: number
+          streak_freezes_remaining: number
+          terms_accepted_at: string
+          tier: string
+        }
+        SetofOptions: {
+          from: "*"
+          to: "profiles"
+          isOneToOne: true
+          isSetofReturn: false
+        }
+      }
+      update_reminder_settings: {
+        Args: { p_enabled: boolean; p_time: string }
+        Returns: {
+          ad_free: boolean
+          age_verified_16_plus: boolean
+          club_id: string | null
+          consent_version: string
+          created_at: string
+          daily_reminder_enabled: boolean
+          daily_reminder_time: string
+          date_of_birth: string
+          display_name: string
+          email: string
+          eu_region: string
+          gdpr_consent_at: string
+          health_data_consent_at: string | null
+          health_permissions: NonNullable<Json>
+          id: string
+          last_completed_date: string | null
+          longest_streak: number
+          onboarding_completed: boolean
+          pillar_targets: NonNullable<Json>
+          points_balance: number
+          referral_code: string
+          referred_by: string | null
+          role: string
+          selected_pillars: string[]
+          streak_count: number
+          streak_freezes_remaining: number
+          terms_accepted_at: string
+          tier: string
+        }
+        SetofOptions: {
+          from: "*"
+          to: "profiles"
+          isOneToOne: true
+          isSetofReturn: false
+        }
+      }
       update_selected_pillars: {
         Args: { p_pillars: string[] }
         Returns: {

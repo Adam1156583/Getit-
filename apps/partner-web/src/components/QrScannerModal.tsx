@@ -4,11 +4,13 @@ import { Camera, X } from 'lucide-react';
 
 interface QrScannerModalProps {
   open: boolean;
+  lang?: 'en' | 'de';
   onClose: () => void;
   onScan: (decodedText: string) => void;
 }
 
-export function QrScannerModal({ open, onClose, onScan }: QrScannerModalProps) {
+export function QrScannerModal({ open, lang = 'en', onClose, onScan }: QrScannerModalProps) {
+  const isDe = lang === 'de';
   const [cameraError, setCameraError] = useState<string | null>(null);
   const onCloseRef = useRef(onClose);
   const onScanRef = useRef(onScan);
@@ -17,6 +19,15 @@ export function QrScannerModal({ open, onClose, onScan }: QrScannerModalProps) {
     onCloseRef.current = onClose;
     onScanRef.current = onScan;
   }, [onClose, onScan]);
+
+  useEffect(() => {
+    if (!open) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onCloseRef.current();
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [open]);
 
   useEffect(() => {
     if (!open) return;
@@ -55,7 +66,9 @@ export function QrScannerModal({ open, onClose, onScan }: QrScannerModalProps) {
         setCameraError(
           err instanceof Error
             ? err.message
-            : 'Camera access unavailable. Enter the voucher code manually.'
+            : isDe
+              ? 'Kamerazugriff nicht verfügbar. Bitte Gutscheincode manuell eingeben.'
+              : 'Camera access unavailable. Enter the voucher code manually.'
         );
       });
 
@@ -71,14 +84,25 @@ export function QrScannerModal({ open, onClose, onScan }: QrScannerModalProps) {
   if (!open) return null;
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4">
-      <div className="w-full max-w-md rounded-3xl bg-surface p-6 space-y-4">
+    <div
+      onClick={onClose}
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4"
+    >
+      <div
+        onClick={(e) => e.stopPropagation()}
+        className="w-full max-w-md rounded-3xl bg-surface p-6 space-y-4"
+      >
         <div className="flex items-center justify-between">
           <div className="flex items-center gap-2 font-extrabold text-dark">
             <Camera className="h-5 w-5" />
-            <span>Scan Customer QR Code</span>
+            <span>{isDe ? 'Kunden-QR-Code scannen' : 'Scan Customer QR Code'}</span>
           </div>
-          <button onClick={onClose} className="rounded-full bg-canvas p-2 text-dark">
+          <button
+            type="button"
+            aria-label={isDe ? 'Schließen' : 'Close'}
+            onClick={onClose}
+            className="rounded-full bg-canvas p-2 text-dark"
+          >
             <X className="h-4 w-4" />
           </button>
         </div>

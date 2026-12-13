@@ -404,33 +404,25 @@ export const api = {
   },
 
   updateGdprPermissions: async (
-    userId: string,
+    _userId: string,
     permissions: HealthPermissions
   ): Promise<{ user: UserProfile }> => {
-    const { data, error } = await supabase
-      .from('profiles')
-      .update({ health_permissions: permissions as unknown as Record<string, boolean> })
-      .eq('id', userId)
-      .select('*')
-      .single();
+    const { data, error } = await supabase.rpc('update_health_permissions', {
+      p_permissions: permissions as unknown as Record<string, boolean>,
+    });
     throwIfError(error);
     return { user: mapProfile(data) };
   },
 
   updateReminderSettings: async (
-    userId: string,
+    _userId: string,
     enabled: boolean,
     timeHHMM: string
   ): Promise<{ user: UserProfile }> => {
-    const { data, error } = await supabase
-      .from('profiles')
-      .update({
-        daily_reminder_enabled: enabled,
-        daily_reminder_time: timeHHMM,
-      })
-      .eq('id', userId)
-      .select('*')
-      .single();
+    const { data, error } = await supabase.rpc('update_reminder_settings', {
+      p_enabled: enabled,
+      p_time: timeHHMM,
+    });
     throwIfError(error);
     return { user: mapProfile(data) };
   },

@@ -11,7 +11,7 @@ import { COLORS } from '../../src/theme/tokens';
 
 export default function ResetPasswordScreen() {
   const router = useRouter();
-  const { token, updatePassword } = useAuth();
+  const { token, user, updatePassword } = useAuth();
   const { lang } = useLanguage();
   const isDe = lang === 'de';
 
@@ -90,7 +90,15 @@ export default function ResetPasswordScreen() {
               </Text>
               <Button
                 title={isDe ? 'Weiter zu getit!' : 'Continue to getit!'}
-                onPress={() => router.replace('/(tabs)')}
+                onPress={() =>
+                  router.replace(
+                    user?.onboardingCompleted
+                      ? '/(tabs)'
+                      : user
+                        ? '/(auth)/onboarding'
+                        : '/(auth)/welcome'
+                  )
+                }
                 variant="lime"
               />
             </>

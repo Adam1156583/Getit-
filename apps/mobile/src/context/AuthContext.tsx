@@ -34,6 +34,14 @@ interface AuthContextValue {
 
 const AuthContext = createContext<AuthContextValue | undefined>(undefined);
 
+function getWebRedirectUrl(): string {
+  if (typeof window !== 'undefined' && window.location?.origin) {
+    const base = (process.env.EXPO_PUBLIC_BASE_URL ?? '').replace(/\/+$/, '');
+    return `${window.location.origin}${base}`;
+  }
+  return 'getit://';
+}
+
 export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [token, setToken] = useState<string | null>(null);
   const [user, setUser] = useState<UserProfile | null>(null);
@@ -117,10 +125,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     consentVersion?: string;
     healthPermissions: HealthPermissions;
   }): Promise<{ needsEmailConfirmation: boolean; user: UserProfile | null }> => {
-    const emailRedirectTo =
-      typeof window !== 'undefined' && window.location?.origin
-        ? window.location.origin
-        : 'getit://';
+    const emailRedirectTo = getWebRedirectUrl();
     const { data, error } = await supabase.auth.signUp({
       email: payload.email.trim().toLowerCase(),
       password: payload.password,
@@ -158,10 +163,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   };
 
   const requestPasswordReset = async (email: string) => {
-    const redirectTo =
-      typeof window !== 'undefined' && window.location?.origin
-        ? window.location.origin
-        : 'getit://reset-password';
+    const base = getWebRedirectUrl();
+    const redirectTo = base.startsWith('http') ? base : 'getit://reset-password';
     const { error } = await supabase.auth.resetPasswordForEmail(email.trim().toLowerCase(), {
       redirectTo,
     });

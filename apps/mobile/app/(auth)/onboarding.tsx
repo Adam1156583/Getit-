@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { Pressable, ScrollView, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { useRouter } from 'expo-router';
+import { Redirect, useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import {
   ALL_PILLARS,
@@ -22,12 +22,16 @@ import { COLORS } from '../../src/theme/tokens';
 
 export default function OnboardingScreen() {
   const router = useRouter();
-  const { completeOnboarding } = useAuth();
+  const { token, user, completeOnboarding } = useAuth();
   const { lang, t } = useLanguage();
 
   const [selected, setSelected] = useState<HabitPillar[]>(['movement', 'nutrition']);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  if (!user || !token) {
+    return <Redirect href="/(auth)/welcome" />;
+  }
 
   const togglePillar = (pillar: HabitPillar) => {
     setSelected((prev) =>

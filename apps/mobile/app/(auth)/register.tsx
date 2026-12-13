@@ -99,9 +99,20 @@ export default function RegisterScreen() {
     <SafeAreaView style={{ flex: 1, backgroundColor: COLORS.canvas }}>
       <ScrollView contentContainerStyle={{ padding: 20, gap: 16, maxWidth: 520, alignSelf: 'center', width: '100%' }}>
         <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
-          <Pressable onPress={() => router.back()} style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+          <Pressable
+            onPress={() => {
+              if (router.canGoBack()) {
+                router.back();
+              } else {
+                router.replace('/(auth)/welcome');
+              }
+            }}
+            style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}
+          >
             <Ionicons name="arrow-back" size={20} color={COLORS.dark} />
-            <Text style={{ fontWeight: '700', color: COLORS.dark }}>Back</Text>
+            <Text style={{ fontWeight: '700', color: COLORS.dark }}>
+              {lang === 'de' ? 'Zurück' : 'Back'}
+            </Text>
           </Pressable>
           <BrandLogo size="sm" />
         </View>

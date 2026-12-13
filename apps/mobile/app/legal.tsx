@@ -7,14 +7,24 @@ import { LEGAL_DOCUMENTS, LEGAL_POLICY_VERSION } from '@getit/shared';
 import { BrandLogo } from '../src/components/BrandLogo';
 import { Card } from '../src/components/Card';
 import { LimeBadge } from '../src/components/LimeBadge';
+import { useAuth } from '../src/context/AuthContext';
 import { useLanguage } from '../src/context/LanguageContext';
 import { COLORS } from '../src/theme/tokens';
 
 export default function LegalScreen() {
   const router = useRouter();
+  const { user } = useAuth();
   const { lang, toggleLang } = useLanguage();
   const isDe = lang === 'de';
   const docs = LEGAL_DOCUMENTS[lang];
+
+  const handleGoBack = () => {
+    if (router.canGoBack()) {
+      router.back();
+    } else {
+      router.replace(user ? '/(tabs)/profile' : '/(auth)/welcome');
+    }
+  };
 
   return (
     <SafeAreaView style={{ flex: 1, backgroundColor: COLORS.canvas }}>
@@ -29,7 +39,7 @@ export default function LegalScreen() {
       >
         <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
           <Pressable
-            onPress={() => router.back()}
+            onPress={handleGoBack}
             style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}
           >
             <Ionicons name="arrow-back" size={20} color={COLORS.dark} />

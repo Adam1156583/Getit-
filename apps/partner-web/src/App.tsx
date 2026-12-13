@@ -163,6 +163,19 @@ export default function App() {
       if (event === 'PASSWORD_RECOVERY') {
         setRecoveryMode(true);
       }
+      if (!nextSession || event === 'SIGNED_OUT') {
+        setDashboard(null);
+        setHistory([]);
+        setAdminOverview(null);
+        setValidatedVoucher(null);
+        setGeneratedInvite(null);
+        setStatusMsg(null);
+        setErrorMsg(null);
+        setSelectedPartnerId('');
+        if (event === 'SIGNED_OUT') {
+          setRecoveryMode(false);
+        }
+      }
       setSession(nextSession);
     });
     return () => sub.subscription.unsubscribe();
@@ -322,7 +335,7 @@ export default function App() {
     );
   }
 
-  if (dashboard && dashboard.partners.length === 0) {
+  if (dashboard && dashboard.partners.length === 0 && !adminOverview?.isAdmin) {
     return (
       <PartnerOnboarding
         lang={lang}
@@ -345,13 +358,17 @@ export default function App() {
       if (error) throw error;
       const res = data as unknown as { valid: boolean; voucher: Voucher; reason?: string };
       setValidatedVoucher(res.voucher);
-      setStatusMsg(
-        res.valid
-          ? isDe
+      if (res.valid) {
+        setStatusMsg(
+          isDe
             ? 'Gültiger aktiver Gutschein — bereit für die Kasse.'
             : 'Valid active voucher — ready for checkout.'
-          : res.reason ?? (isDe ? 'Ungültig' : 'Invalid')
-      );
+        );
+      } else {
+        setErrorMsg(
+          res.reason ?? (isDe ? 'Gutschein ist ungültig oder abgelaufen.' : 'Voucher is invalid or expired.')
+        );
+      }
     } catch (err) {
       setValidatedVoucher(null);
       setErrorMsg(err instanceof Error ? err.message : 'Validation failed');
@@ -1445,6 +1462,7 @@ export default function App() {
 
       <QrScannerModal
         open={scannerOpen}
+        lang={lang}
         onClose={() => setScannerOpen(false)}
         onScan={(decoded) => handleValidate(decoded)}
       />

@@ -120,6 +120,9 @@ export default function ProfileScreen() {
   if (!user || !token) {
     return <Redirect href="/(auth)/welcome" />;
   }
+  if (!user.onboardingCompleted) {
+    return <Redirect href="/(auth)/onboarding" />;
+  }
 
   const handleUseFreeze = async () => {
     setBusy(true);
@@ -257,6 +260,7 @@ export default function ProfileScreen() {
   };
 
   const handleTogglePermission = async (pillar: keyof typeof user.healthPermissions, value: boolean) => {
+    setBusy(true);
     setErrorMsg(null);
     try {
       const next = { ...user.healthPermissions, [pillar]: value };
@@ -264,6 +268,8 @@ export default function ProfileScreen() {
       setUser(res.user);
     } catch (e: unknown) {
       setErrorMsg(e instanceof Error ? e.message : 'Unable to update health permission');
+    } finally {
+      setBusy(false);
     }
   };
 
@@ -881,6 +887,7 @@ export default function ProfileScreen() {
               </Text>
               <Switch
                 value={user.healthPermissions[p]}
+                disabled={busy}
                 onValueChange={(v) => handleTogglePermission(p, v)}
                 trackColor={{ false: '#D1D5DB', true: COLORS.lime }}
                 thumbColor={COLORS.dark}
