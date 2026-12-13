@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { Platform, Pressable, ScrollView, Switch, Text, TextInput, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Redirect, useFocusEffect, useRouter } from 'expo-router';
@@ -12,6 +12,8 @@ import {
   PointsLedgerEntry,
   SubscriptionTier,
   TIER_CONFIG,
+  WeeklyHabitSummary,
+  evaluateUserBadges,
   formatLocalDateKey,
   isValidReferralCode,
   normalizeReferralCode,
@@ -39,6 +41,8 @@ export default function ProfileScreen() {
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [referralCode, setReferralCode] = useState<string | null>(user?.referralCode ?? null);
   const [referralsCount, setReferralsCount] = useState(0);
+  const [weeklySummary, setWeeklySummary] = useState<WeeklyHabitSummary | null>(null);
+  const [ledgerFilter, setLedgerFilter] = useState<'all' | 'earned' | 'spent'>('all');
   const [friendCodeInput, setFriendCodeInput] = useState('');
   const [editDisplayName, setEditDisplayName] = useState(user?.displayName ?? '');
   const [editPillars, setEditPillars] = useState<HabitPillar[]>(user?.selectedPillars ?? ['movement', 'nutrition']);
@@ -56,16 +60,46 @@ export default function ProfileScreen() {
 
   const loadLedger = useCallback(async () => {
     if (!user?.id) return;
-    const [res, refStats] = await Promise.all([
+    const [res, refStats, weekly] = await Promise.all([
       api.getLedger(user.id),
       api.getReferralStats().catch(() => null),
+      api.getWeeklySummary().catch(() => null),
     ]);
     setLedger(res.entries);
     if (refStats) {
       setReferralCode(refStats.referralCode);
       setReferralsCount(refStats.referralsCount);
     }
+    if (weekly) {
+      setWeeklySummary(weekly);
+    }
   }, [user?.id]);
+
+  const badges = useMemo(() => {
+    if (!user) return [];
+    const redemptionsCount = ledger.filter(
+      (e) => e.type === 'voucher_redemption' || e.type === 'charity_donation'
+    ).length;
+    return evaluateUserBadges({
+      streakCount: user.streakCount,
+      longestStreak: user.longestStreak,
+      pointsBalance: user.pointsBalance,
+      clubId: user.clubId,
+      referralsCount,
+      selectedPillarsCount: user.selectedPillars.length,
+      redemptionsCount,
+      weeklyActiveDays: weeklySummary?.activeDays ?? 0,
+    });
+  }, [user, ledger, referralsCount, weeklySummary]);
+
+  const unlockedBadgesCount = badges.filter((b) => b.unlocked).length;
+  const totalEarned = ledger.filter((e) => e.delta > 0).reduce((sum, e) => sum + e.delta, 0);
+  const totalSpent = ledger.filter((e) => e.delta < 0).reduce((sum, e) => sum + Math.abs(e.delta), 0);
+  const filteredLedger = useMemo(() => {
+    if (ledgerFilter === 'earned') return ledger.filter((e) => e.delta > 0);
+    if (ledgerFilter === 'spent') return ledger.filter((e) => e.delta < 0);
+    return ledger;
+  }, [ledger, ledgerFilter]);
 
   useFocusEffect(
     useCallback(() => {
@@ -444,6 +478,55 @@ export default function ProfileScreen() {
           </View>
         </Card>
 
+        {/* Achievements & Badges */}
+        <Card style={{ gap: 12 }}>
+          <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
+            <Text style={{ fontSize: 17, fontWeight: '800', color: COLORS.dark }}>
+              {lang === 'de' ? 'Erfolge & Abzeichen' : 'Achievements & Badges'}
+            </Text>
+            <LimeBadge
+              label={`${unlockedBadgesCount} / ${badges.length}`}
+              variant={unlockedBadgesCount > 0 ? 'lime' : 'dark'}
+            />
+          </View>
+          <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 10 }}>
+            {badges.map((badge) => (
+              <View
+                key={badge.id}
+                style={{
+                  width: '48%',
+                  borderRadius: 16,
+                  padding: 12,
+                  backgroundColor: badge.unlocked ? COLORS.dark : '#F6F7F4',
+                  borderWidth: 1,
+                  borderColor: badge.unlocked ? COLORS.dark : COLORS.border,
+                  opacity: badge.unlocked ? 1 : 0.65,
+                  gap: 4,
+                }}
+              >
+                <Text style={{ fontSize: 20 }}>{badge.icon}</Text>
+                <Text
+                  style={{
+                    fontSize: 13,
+                    fontWeight: '800',
+                    color: badge.unlocked ? COLORS.lime : COLORS.dark,
+                  }}
+                >
+                  {lang === 'de' ? badge.titleDe : badge.titleEn}
+                </Text>
+                <Text
+                  style={{
+                    fontSize: 11,
+                    color: badge.unlocked ? COLORS.textOnDark : COLORS.textSecondary,
+                  }}
+                >
+                  {lang === 'de' ? badge.descDe : badge.descEn}
+                </Text>
+              </View>
+            ))}
+          </View>
+        </Card>
+
         {/* Friend Referral Program (+75 pts each) */}
         <Card style={{ gap: 10 }}>
           <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
@@ -520,36 +603,79 @@ export default function ProfileScreen() {
 
         {/* Points Ledger */}
         <Card style={{ gap: 10 }}>
-          <Text style={{ fontSize: 17, fontWeight: '800', color: COLORS.dark }}>{t('pointsLedger')}</Text>
-          {ledger.slice(0, 12).map((entry) => (
-            <View
-              key={entry.id}
-              style={{
-                flexDirection: 'row',
-                justifyContent: 'space-between',
-                alignItems: 'center',
-                paddingVertical: 8,
-                borderBottomWidth: 1,
-                borderBottomColor: '#EEF1EC',
-              }}
-            >
-              <View style={{ flex: 1, paddingRight: 10 }}>
-                <Text style={{ fontSize: 13, fontWeight: '700', color: COLORS.dark }}>{entry.description}</Text>
-                <Text style={{ fontSize: 11, color: COLORS.textSecondary }}>
-                  {entry.type} • {new Date(entry.createdAt).toLocaleDateString()}
-                </Text>
-              </View>
-              <Text
+          <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8 }}>
+            <Text style={{ fontSize: 17, fontWeight: '800', color: COLORS.dark }}>{t('pointsLedger')}</Text>
+            <View style={{ flexDirection: 'row', gap: 6 }}>
+              <LimeBadge label={`+${totalEarned} pts`} variant="lime" />
+              <LimeBadge label={`-${totalSpent} pts`} variant="muted" />
+            </View>
+          </View>
+          <View style={{ flexDirection: 'row', gap: 8 }}>
+            {(
+              [
+                { id: 'all', en: 'All', de: 'Alle' },
+                { id: 'earned', en: 'Earned (+)', de: 'Erhalten (+)' },
+                { id: 'spent', en: 'Spent (-)', de: 'Eingelöst (-)' },
+              ] as const
+            ).map((opt) => {
+              const active = ledgerFilter === opt.id;
+              return (
+                <Pressable
+                  key={opt.id}
+                  onPress={() => setLedgerFilter(opt.id)}
+                  style={{
+                    backgroundColor: active ? COLORS.dark : '#F6F7F4',
+                    borderWidth: 1,
+                    borderColor: active ? COLORS.dark : COLORS.border,
+                    paddingHorizontal: 12,
+                    paddingVertical: 6,
+                    borderRadius: 999,
+                  }}
+                >
+                  <Text style={{ fontSize: 12, fontWeight: '800', color: active ? COLORS.lime : COLORS.dark }}>
+                    {lang === 'de' ? opt.de : opt.en}
+                  </Text>
+                </Pressable>
+              );
+            })}
+          </View>
+          {filteredLedger.length === 0 ? (
+            <Text style={{ fontSize: 12, color: COLORS.textSecondary, paddingVertical: 6 }}>
+              {lang === 'de'
+                ? 'Keine Buchungen für diesen Filter vorhanden.'
+                : 'No points entries match this filter yet.'}
+            </Text>
+          ) : (
+            filteredLedger.slice(0, 15).map((entry) => (
+              <View
+                key={entry.id}
                 style={{
-                  fontSize: 14,
-                  fontWeight: '900',
-                  color: entry.delta >= 0 ? COLORS.success : COLORS.dark,
+                  flexDirection: 'row',
+                  justifyContent: 'space-between',
+                  alignItems: 'center',
+                  paddingVertical: 8,
+                  borderBottomWidth: 1,
+                  borderBottomColor: '#EEF1EC',
                 }}
               >
-                {entry.delta >= 0 ? `+${entry.delta}` : entry.delta} pts
-              </Text>
-            </View>
-          ))}
+                <View style={{ flex: 1, paddingRight: 10 }}>
+                  <Text style={{ fontSize: 13, fontWeight: '700', color: COLORS.dark }}>{entry.description}</Text>
+                  <Text style={{ fontSize: 11, color: COLORS.textSecondary }}>
+                    {entry.type} • {new Date(entry.createdAt).toLocaleDateString()}
+                  </Text>
+                </View>
+                <Text
+                  style={{
+                    fontSize: 14,
+                    fontWeight: '900',
+                    color: entry.delta >= 0 ? COLORS.success : COLORS.dark,
+                  }}
+                >
+                  {entry.delta >= 0 ? `+${entry.delta}` : entry.delta} pts
+                </Text>
+              </View>
+            ))
+          )}
         </Card>
 
         {/* Habit Pillars & Daily Goals Editor */}

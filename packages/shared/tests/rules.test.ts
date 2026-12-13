@@ -14,6 +14,7 @@ import {
   calculateAgeYears,
   calculateWeeklySummaryStats,
   estimateMonthlyHabitRewards,
+  evaluateUserBadges,
   extractVoucherCode,
   formatBattleTimeRemaining,
   formatLocalDateKey,
@@ -265,5 +266,57 @@ describe('@getit/shared domain rules', () => {
     expect(parseReminderTimeHHMM('23:59')).toEqual({ hour: 23, minute: 59 });
     expect(parseReminderTimeHHMM('99:99')).toEqual({ hour: 19, minute: 0 });
     expect(parseReminderTimeHHMM('invalid')).toEqual({ hour: 19, minute: 0 });
+  });
+
+  it('evaluates all 8 achievement badges accurately across zero, partial, and full progress', () => {
+    const emptyBadges = evaluateUserBadges({
+      streakCount: 0,
+      longestStreak: 0,
+      pointsBalance: 150,
+      clubId: null,
+      referralsCount: 0,
+      selectedPillarsCount: 2,
+      redemptionsCount: 0,
+      weeklyActiveDays: 0,
+    });
+    expect(emptyBadges).toHaveLength(8);
+    expect(emptyBadges.filter((b) => b.unlocked)).toHaveLength(0);
+
+    const partialBadges = evaluateUserBadges({
+      streakCount: 2,
+      longestStreak: 7,
+      pointsBalance: 300,
+      clubId: 'club-1',
+      referralsCount: 0,
+      selectedPillarsCount: 2,
+      redemptionsCount: 1,
+      weeklyActiveDays: 4,
+    });
+    expect(partialBadges.filter((b) => b.unlocked).map((b) => b.id)).toEqual([
+      'first_streak',
+      'week_warrior',
+      'club_member',
+      'first_redemption',
+    ]);
+
+    const fullBadges = evaluateUserBadges({
+      streakCount: 10,
+      longestStreak: 14,
+      pointsBalance: 750,
+      clubId: 'club-1',
+      referralsCount: 3,
+      selectedPillarsCount: 4,
+      redemptionsCount: 2,
+      weeklyActiveDays: 6,
+    });
+    expect(fullBadges.every((b) => b.unlocked)).toBe(true);
+    for (const badge of fullBadges) {
+      expect(badge.id.length).toBeGreaterThan(0);
+      expect(badge.icon.length).toBeGreaterThan(0);
+      expect(badge.titleEn.length).toBeGreaterThan(0);
+      expect(badge.titleDe.length).toBeGreaterThan(0);
+      expect(badge.descEn.length).toBeGreaterThan(0);
+      expect(badge.descDe.length).toBeGreaterThan(0);
+    }
   });
 });

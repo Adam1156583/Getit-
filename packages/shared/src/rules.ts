@@ -1,4 +1,6 @@
 import {
+  AchievementBadge,
+  BadgeEvaluationInput,
   HabitPillar,
   Language,
   PillarTargets,
@@ -249,4 +251,85 @@ export function parseReminderTimeHHMM(timeHHMM: string): { hour: number; minute:
     return { hour: 19, minute: 0 };
   }
   return { hour, minute };
+}
+
+/**
+ * Evaluates the user's 8 deterministic gamification badges based on live account metrics.
+ */
+export function evaluateUserBadges(input: BadgeEvaluationInput): AchievementBadge[] {
+  const bestStreak = Math.max(input.streakCount, input.longestStreak);
+  return [
+    {
+      id: 'first_streak',
+      icon: '🔥',
+      titleEn: 'First Spark',
+      titleDe: 'Erster Funke',
+      descEn: 'Complete at least 1 active streak day',
+      descDe: 'Schließe mindestens 1 Serien-Tag ab',
+      unlocked: bestStreak >= 1,
+    },
+    {
+      id: 'week_warrior',
+      icon: '⚡',
+      titleEn: '7-Day Warrior',
+      titleDe: '7-Tage-Serie',
+      descEn: 'Reach a 7-day habit streak',
+      descDe: 'Erreiche eine 7-Tage-Serie',
+      unlocked: bestStreak >= 7,
+    },
+    {
+      id: 'club_member',
+      icon: '🏃',
+      titleEn: 'Club Runner',
+      titleDe: 'Laufclub-Mitglied',
+      descEn: 'Join or found a local running club',
+      descDe: 'Tritt einem Laufclub bei oder gründe einen',
+      unlocked: Boolean(input.clubId),
+    },
+    {
+      id: 'referrer',
+      icon: '🤝',
+      titleEn: 'Community Builder',
+      titleDe: 'Freunde-Werber',
+      descEn: 'Invite at least 1 friend (+75 pts)',
+      descDe: 'Lade mindestens 1 Freund ein (+75 Pkt)',
+      unlocked: input.referralsCount >= 1,
+    },
+    {
+      id: 'point_collector',
+      icon: '🏆',
+      titleEn: '500+ Points Club',
+      titleDe: '500+ Punkte-Sammler',
+      descEn: 'Hold 500 or more points in your wallet',
+      descDe: 'Sammle mindestens 500 Punkte im Konto',
+      unlocked: input.pointsBalance >= 500,
+    },
+    {
+      id: 'first_redemption',
+      icon: '🎁',
+      titleEn: 'Reward Claimer',
+      titleDe: 'Erste Prämie',
+      descEn: 'Redeem a reward or donate points',
+      descDe: 'Löse eine Prämie ein oder spende Punkte',
+      unlocked: input.redemptionsCount >= 1,
+    },
+    {
+      id: 'weekly_consistency',
+      icon: '📅',
+      titleEn: '5/7 Weekly Ace',
+      titleDe: '5/7 Wochen-Profi',
+      descEn: 'Stay active 5+ days in the last 7 days',
+      descDe: 'An mind. 5 der letzten 7 Tage aktiv',
+      unlocked: input.weeklyActiveDays >= 5,
+    },
+    {
+      id: 'four_pillars',
+      icon: '🌟',
+      titleEn: 'All-4 Pillars',
+      titleDe: 'Alle 4 Bereiche',
+      descEn: 'Activate all 4 daily habit pillars',
+      descDe: 'Aktiviere alle 4 Gewohnheits-Bereiche',
+      unlocked: input.selectedPillarsCount >= 4,
+    },
+  ];
 }

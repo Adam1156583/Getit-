@@ -47,6 +47,17 @@ export default function App() {
   const [calcPillars, setCalcPillars] = useState<HabitPillar[]>(['movement', 'nutrition']);
   const [calcDays, setCalcDays] = useState(5);
 
+  const [b2bOrgName, setB2bOrgName] = useState('');
+  const [b2bOrgType, setB2bOrgType] = useState<'retail_partner' | 'school' | 'university' | 'employer'>(
+    'retail_partner'
+  );
+  const [b2bEmail, setB2bEmail] = useState('');
+  const [b2bSeats, setB2bSeats] = useState('150');
+  const [b2bGdprConsent, setB2bGdprConsent] = useState(false);
+  const [b2bBusy, setB2bBusy] = useState(false);
+  const [b2bSubmitted, setB2bSubmitted] = useState(false);
+  const [b2bError, setB2bError] = useState<string | null>(null);
+
   const isDe = lang === 'de';
   const rewardEstimate = useMemo(
     () => estimateMonthlyHabitRewards(calcPillars, calcDays),
@@ -157,6 +168,53 @@ export default function App() {
     }
   };
 
+  const handleSubmitB2bInquiry = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setB2bError(null);
+    setB2bSubmitted(false);
+
+    if (b2bOrgName.trim().length < 2) {
+      setB2bError(
+        isDe
+          ? 'Bitte einen gültigen Organisationsnamen (mind. 2 Zeichen) angeben.'
+          : 'Please enter a valid organization name (min. 2 characters).'
+      );
+      return;
+    }
+
+    if (!b2bGdprConsent) {
+      setB2bError(
+        isDe
+          ? 'Bitte bestätigen Sie die DSGVO-Einwilligung für Ihre Pilot-Anfrage.'
+          : 'Please accept the EU GDPR inquiry consent before submitting.'
+      );
+      return;
+    }
+
+    const parsedSeats = Math.max(1, Math.min(100000, Math.round(Number(b2bSeats) || 100)));
+    setB2bBusy(true);
+    try {
+      const { error: b2bErr } = await supabase.from('b2b_inquiries').insert({
+        organization_name: b2bOrgName.trim(),
+        organization_type: b2bOrgType,
+        contact_email: b2bEmail.trim().toLowerCase(),
+        estimated_seats: parsedSeats,
+        gdpr_consent_accepted: true,
+        consent_version: LEGAL_POLICY_VERSION,
+        source: 'landing_web',
+      });
+      if (b2bErr) throw b2bErr;
+      setB2bSubmitted(true);
+      setB2bOrgName('');
+      setB2bEmail('');
+      setB2bGdprConsent(false);
+    } catch (err) {
+      setB2bError(err instanceof Error ? err.message : 'Unable to send pilot inquiry');
+    } finally {
+      setB2bBusy(false);
+    }
+  };
+
   return (
     <div className="min-h-screen bg-canvas text-dark">
       {/* Header */}
@@ -177,6 +235,12 @@ export default function App() {
               className="hidden md:inline-block text-sm font-bold text-muted hover:text-dark"
             >
               {isDe ? '4 Bereiche' : '4 Pillars'}
+            </a>
+            <a
+              href="#partners"
+              className="hidden md:inline-block text-sm font-bold text-muted hover:text-dark"
+            >
+              {isDe ? 'Für Partner' : 'For Partners'}
             </a>
             <a
               href="#waitlist"
@@ -501,6 +565,144 @@ export default function App() {
               ? 'Du entscheidest: eigene Gutscheine einlösen oder gesammelte Punkte direkt für soziale Projekte spenden.'
               : 'Your points, your choice: claim personal discounts or donate directly to youth food banks & urban trees.'}
           </p>
+        </div>
+      </section>
+
+      {/* B2B Partners, Schools & Employers Pilot Section */}
+      <section id="partners" className="mx-auto max-w-6xl px-6 pb-16">
+        <div className="rounded-[32px] bg-surface border border-border p-8 sm:p-10 grid gap-8 lg:grid-cols-12 items-start shadow-sm">
+          <div className="lg:col-span-6 space-y-4">
+            <span className="rounded-full bg-dark px-3 py-1 text-xs font-extrabold text-lime">
+              {isDe ? 'B2B • Handel, Schulen & Arbeitgeber' : 'B2B • Retail, Schools & Employers'}
+            </span>
+            <h2 className="text-2xl sm:text-3xl font-black text-dark">
+              {isDe
+                ? 'Für Einzelhandel, Hochschulen & Betriebliche Gesundheit'
+                : 'Partner with getit! for Retail, Campuses & Employers'}
+            </h2>
+            <p className="text-sm text-muted leading-relaxed">
+              {isDe
+                ? 'Gewinnen Sie gesundheitsbewusste junge Zielgruppen ohne Vorabkosten im Handel (nur Provision bei QR-Einlösung) oder lizenzieren Sie getit! ab €1,00/Nutzer/Monat für Schulen & Teams.'
+                : 'Drive qualified foot traffic with zero upfront retail risk (pay-per-redemption QR commission only) or deploy campus and workplace wellness licenses from €1.00/user/month.'}
+            </p>
+            <div className="grid gap-3 sm:grid-cols-3 pt-2">
+              <div className="rounded-2xl bg-canvas border border-border p-3.5 space-y-1">
+                <p className="text-xs font-black text-dark">
+                  {isDe ? 'Einzelhandel' : 'Retail & Food'}
+                </p>
+                <p className="text-[11px] text-muted">
+                  {isDe ? 'Nur Provision pro QR-Einlösung' : 'Commission per QR redemption only'}
+                </p>
+              </div>
+              <div className="rounded-2xl bg-canvas border border-border p-3.5 space-y-1">
+                <p className="text-xs font-black text-dark">
+                  {isDe ? 'Schulen & Unis' : 'Schools & Unis'}
+                </p>
+                <p className="text-[11px] text-muted">
+                  {isDe ? '€1,00 / Nutzer / Mon. inkl. Club-Battles' : '€1.00 / user / mo incl. club battles'}
+                </p>
+              </div>
+              <div className="rounded-2xl bg-canvas border border-border p-3.5 space-y-1">
+                <p className="text-xs font-black text-dark">
+                  {isDe ? 'Arbeitgeber' : 'Employers'}
+                </p>
+                <p className="text-[11px] text-muted">
+                  {isDe ? '€2,00 / Nutzer / Mon. • AVV (Art. 28)' : '€2.00 / user / mo • Art. 28 DPA'}
+                </p>
+              </div>
+            </div>
+          </div>
+
+          <form
+            id="b2b-inquiry-form"
+            onSubmit={handleSubmitB2bInquiry}
+            className="lg:col-span-6 rounded-3xl bg-canvas border border-border p-6 space-y-3"
+          >
+            <h3 className="text-lg font-black text-dark">
+              {isDe ? 'Pilot- & Partner-Anfrage senden' : 'Request a Pilot or Partner Onboarding'}
+            </h3>
+            <div className="grid gap-3 sm:grid-cols-2">
+              <input
+                required
+                value={b2bOrgName}
+                onChange={(e) => setB2bOrgName(e.target.value)}
+                placeholder="REWE Regional / TU München / Acme GmbH"
+                className="rounded-xl bg-surface border border-border px-3.5 py-2.5 text-sm text-dark outline-none focus:border-dark"
+              />
+              <select
+                value={b2bOrgType}
+                onChange={(e) =>
+                  setB2bOrgType(
+                    e.target.value as 'retail_partner' | 'school' | 'university' | 'employer'
+                  )
+                }
+                aria-label={isDe ? 'Organisationstyp' : 'Organization type'}
+                className="rounded-xl bg-surface border border-border px-3.5 py-2.5 text-sm text-dark outline-none focus:border-dark"
+              >
+                <option value="retail_partner">
+                  {isDe ? 'Einzelhandel / Marke' : 'Retail / Fresh Food Partner'}
+                </option>
+                <option value="school">{isDe ? 'Schule' : 'School'}</option>
+                <option value="university">{isDe ? 'Hochschule / Universität' : 'University'}</option>
+                <option value="employer">{isDe ? 'Arbeitgeber / B2B' : 'Employer / Corporate'}</option>
+              </select>
+            </div>
+            <div className="grid gap-3 sm:grid-cols-3">
+              <input
+                required
+                type="email"
+                value={b2bEmail}
+                onChange={(e) => setB2bEmail(e.target.value)}
+                placeholder={isDe ? 'kontakt@organisation.de' : 'partners@company.de'}
+                className="sm:col-span-2 rounded-xl bg-surface border border-border px-3.5 py-2.5 text-sm text-dark outline-none focus:border-dark"
+              />
+              <input
+                required
+                type="number"
+                min={1}
+                max={100000}
+                value={b2bSeats}
+                onChange={(e) => setB2bSeats(e.target.value)}
+                aria-label={isDe ? 'Geschätzte Plätze / Reichweite' : 'Estimated seats or reach'}
+                className="rounded-xl bg-surface border border-border px-3.5 py-2.5 text-sm text-dark outline-none focus:border-dark"
+              />
+            </div>
+
+            <label className="flex items-start gap-2.5 text-xs text-muted cursor-pointer">
+              <input
+                type="checkbox"
+                checked={b2bGdprConsent}
+                onChange={(e) => setB2bGdprConsent(e.target.checked)}
+                className="mt-0.5 accent-dark"
+              />
+              <span>
+                {isDe
+                  ? 'Ich stimme der Speicherung meiner geschäftlichen Kontaktdaten in der EU (Art. 6 Abs. 1 lit. b/a DSGVO) zur Pilot-Bearbeitung zu; Art. 28 AVV auf Anfrage.'
+                  : 'I consent to storing my business contact details in the EU (Art. 6(1)(b)/(a) GDPR) to process this pilot inquiry; Art. 28 DPA available.'}
+              </span>
+            </label>
+
+            {b2bError && (
+              <div className="rounded-xl bg-red-50 border border-red-200 p-3 text-xs font-bold text-red-700">
+                {b2bError}
+              </div>
+            )}
+            {b2bSubmitted && (
+              <div className="rounded-xl bg-lime border border-dark/20 p-3 text-xs font-extrabold text-dark">
+                {isDe
+                  ? 'Vielen Dank! Ihre B2B-Pilotanfrage wurde DSGVO-konform in der EU gespeichert.'
+                  : 'Thank you! Your B2B pilot inquiry has been securely saved in our EU database.'}
+              </div>
+            )}
+
+            <button
+              type="submit"
+              disabled={b2bBusy}
+              className="w-full rounded-full bg-dark py-3 text-sm font-black text-lime hover:opacity-95 disabled:opacity-50"
+            >
+              {b2bBusy ? '...' : isDe ? 'B2B-Pilot anfragen' : 'Request B2B Pilot'}
+            </button>
+          </form>
         </div>
       </section>
 

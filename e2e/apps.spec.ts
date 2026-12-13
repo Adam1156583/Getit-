@@ -51,6 +51,9 @@ test.describe('getit! Live End-to-End Browser QA', () => {
     await expect(page.getByText('Und werd belohnt.')).toBeVisible();
     await expect(page.getByText('Vier Bereiche. Du wählst zwei.')).toBeVisible();
     await expect(page.getByText('Interaktiver Prämien-Rechner')).toBeVisible();
+    await expect(
+      page.getByRole('heading', { name: 'Für Einzelhandel, Hochschulen & Betriebliche Gesundheit' })
+    ).toBeVisible();
     await page.getByRole('button', { name: 'DE', exact: true }).click();
 
     // Test Interactive Rewards Calculator (default Movement + Nutrition @ 5 days = 1,935 pts -> add Sleep + Screen Time = 3,763 pts)
@@ -58,6 +61,15 @@ test.describe('getit! Live End-to-End Browser QA', () => {
     await page.getByRole('button', { name: /Sleep \(\+40 pts\)/ }).click();
     await page.getByRole('button', { name: /Screen Time \(\+45 pts\)/ }).click();
     await expect(page.getByTestId('calc-monthly-points')).toHaveText('3,763 pts');
+
+    // Verify B2B Pilot Inquiry Form blocks submit without unchecked GDPR opt-in (ECJ Planet49)
+    await expect(
+      page.getByRole('heading', { name: 'Partner with getit! for Retail, Campuses & Employers' })
+    ).toBeVisible();
+    await page.getByPlaceholder('REWE Regional / TU München / Acme GmbH').fill('TU Munich Pilot');
+    await page.getByPlaceholder('partners@company.de').fill('pilot-check@example.com');
+    await page.getByRole('button', { name: 'Request B2B Pilot' }).click();
+    await expect(page.getByText('Please accept the EU GDPR inquiry consent before submitting.')).toBeVisible();
 
     // Try waitlist signup WITHOUT checking 16+ -> must show GDPR Art. 8 error
     const emailInput = page.getByPlaceholder('name@uni-muenchen.de');

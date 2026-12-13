@@ -217,3 +217,24 @@ export interface CommunityImpact {
   estimatedCharityEur: number;
   activeParticipants: number;
 }
+
+export interface AchievementBadge {
+  id: string;
+  icon: string;
+  titleEn: string;
+  titleDe: string;
+  descEn: string;
+  descDe: string;
+  unlocked: boolean;
+}
+
+export interface BadgeEvaluationInput {
+  streakCount: number;
+  longestStreak: number;
+  pointsBalance: number;
+  clubId: string | null;
+  referralsCount: number;
+  selectedPillarsCount: number;
+  redemptionsCount: number;
+  weeklyActiveDays: number;
+}

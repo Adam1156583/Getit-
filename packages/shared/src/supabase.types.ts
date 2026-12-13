@@ -14,6 +14,46 @@ export type Database = {
   }
   public: {
     Tables: {
+      b2b_inquiries: {
+        Row: {
+          consent_version: string
+          contact_email: string
+          created_at: string
+          estimated_seats: number
+          gdpr_consent_accepted: boolean
+          id: string
+          notes: string
+          organization_name: string
+          organization_type: string
+          source: string
+        }
+        ComputedFields: never
+        Insert: {
+          consent_version?: string
+          contact_email: string
+          created_at?: string
+          estimated_seats?: number
+          gdpr_consent_accepted: boolean
+          id?: string
+          notes?: string
+          organization_name: string
+          organization_type: string
+          source?: string
+        }
+        Update: {
+          consent_version?: string
+          contact_email?: string
+          created_at?: string
+          estimated_seats?: number
+          gdpr_consent_accepted?: boolean
+          id?: string
+          notes?: string
+          organization_name?: string
+          organization_type?: string
+          source?: string
+        }
+        Relationships: []
+      }
       challenge_participations: {
         Row: {
           challenge_id: string
@@ -742,6 +782,16 @@ export type Database = {
           isOneToOne: true
           isSetofReturn: false
         }
+      }
+      create_club_event: {
+        Args: {
+          p_club_id: string
+          p_date_time: string
+          p_location: string
+          p_sponsor_name?: string
+          p_title: string
+        }
+        Returns: Json
       }
       create_running_club: {
         Args: {

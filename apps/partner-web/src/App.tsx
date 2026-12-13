@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { Session } from '@supabase/supabase-js';
 import {
   HabitPillar,
+  LEGAL_POLICY_VERSION,
   Reward,
   RewardCategory,
   SponsoredChallenge,
@@ -87,6 +88,14 @@ export default function App() {
   // B2B License ROI Estimator & Ledger filter state
   const [b2bPlan, setB2bPlan] = useState<'school' | 'employer'>('school');
   const [b2bSeats, setB2bSeats] = useState(250);
+  const [showB2bQuote, setShowB2bQuote] = useState(false);
+  const [b2bQuoteOrg, setB2bQuoteOrg] = useState('');
+  const [b2bQuoteEmail, setB2bQuoteEmail] = useState('');
+  const [b2bQuoteNotes, setB2bQuoteNotes] = useState('');
+  const [b2bQuoteConsent, setB2bQuoteConsent] = useState(false);
+  const [b2bQuoteBusy, setB2bQuoteBusy] = useState(false);
+  const [b2bQuoteStatus, setB2bQuoteStatus] = useState<string | null>(null);
+  const [b2bQuoteError, setB2bQuoteError] = useState<string | null>(null);
   const [ledgerSearch, setLedgerSearch] = useState('');
   const [editingOfferId, setEditingOfferId] = useState<string | null>(null);
   const [editOfferCost, setEditOfferCost] = useState('200');
@@ -999,6 +1008,143 @@ export default function App() {
                   {b2bEstimate.estimatedHabitsPerMonth.toLocaleString()}
                 </p>
               </div>
+            </div>
+
+            <div className="pt-2 border-t border-[#2B4032] space-y-3">
+              <button
+                type="button"
+                onClick={() => {
+                  setShowB2bQuote((prev) => {
+                    const next = !prev;
+                    if (next) {
+                      if (!b2bQuoteOrg && dashboard?.partners[0]?.name) {
+                        setB2bQuoteOrg(dashboard.partners[0].name);
+                      }
+                      if (!b2bQuoteEmail && session?.user?.email) {
+                        setB2bQuoteEmail(session.user.email);
+                      }
+                      setB2bQuoteStatus(null);
+                      setB2bQuoteError(null);
+                    }
+                    return next;
+                  });
+                }}
+                className="w-full rounded-full border border-lime py-2 text-xs font-extrabold text-lime hover:bg-lime hover:text-dark transition"
+              >
+                {showB2bQuote
+                  ? isDe
+                    ? 'Angebotsformular schließen'
+                    : 'Hide License Quote Form'
+                  : isDe
+                    ? 'Offizielles B2B-Angebot anfordern'
+                    : 'Request Official B2B License Quote'}
+              </button>
+
+              {showB2bQuote && (
+                <form
+                  onSubmit={async (e) => {
+                    e.preventDefault();
+                    setB2bQuoteError(null);
+                    setB2bQuoteStatus(null);
+                    if (b2bQuoteOrg.trim().length < 2) {
+                      setB2bQuoteError(
+                        isDe
+                          ? 'Bitte Organisationsnamen (mind. 2 Zeichen) angeben.'
+                          : 'Please enter an organization name (min. 2 characters).'
+                      );
+                      return;
+                    }
+                    if (!b2bQuoteConsent) {
+                      setB2bQuoteError(
+                        isDe
+                          ? 'Bitte bestätigen Sie die DSGVO-Einwilligung zur Kontaktaufnahme.'
+                          : 'Please accept the EU GDPR contact consent checkbox.'
+                      );
+                      return;
+                    }
+                    setB2bQuoteBusy(true);
+                    try {
+                      const { error: insertErr } = await supabase.from('b2b_inquiries').insert({
+                        organization_name: b2bQuoteOrg.trim(),
+                        organization_type: b2bPlan,
+                        contact_email: b2bQuoteEmail.trim().toLowerCase(),
+                        estimated_seats: b2bSeats,
+                        notes: b2bQuoteNotes.trim(),
+                        gdpr_consent_accepted: true,
+                        consent_version: LEGAL_POLICY_VERSION,
+                        source: 'partner_portal',
+                      });
+                      if (insertErr) throw insertErr;
+                      setB2bQuoteStatus(
+                        isDe
+                          ? 'B2B-Anfrage gespeichert! Unser Enterprise-Team sendet das Angebot inkl. Art. 28 AVV.'
+                          : 'B2B quote inquiry saved! Our enterprise team will follow up with an Art. 28 DPA.'
+                      );
+                      setB2bQuoteNotes('');
+                      setB2bQuoteConsent(false);
+                    } catch (err) {
+                      setB2bQuoteError(
+                        err instanceof Error ? err.message : 'Unable to submit B2B quote request'
+                      );
+                    } finally {
+                      setB2bQuoteBusy(false);
+                    }
+                  }}
+                  className="space-y-2.5 pt-1"
+                >
+                  <input
+                    required
+                    value={b2bQuoteOrg}
+                    onChange={(e) => setB2bQuoteOrg(e.target.value)}
+                    placeholder={isDe ? 'Schule / Unternehmen' : 'School / Company Name'}
+                    className="w-full rounded-xl bg-[#1D2E23] border border-[#2B4032] px-3 py-2 text-xs text-canvas placeholder:text-sage outline-none focus:border-lime"
+                  />
+                  <input
+                    required
+                    type="email"
+                    value={b2bQuoteEmail}
+                    onChange={(e) => setB2bQuoteEmail(e.target.value)}
+                    placeholder={isDe ? 'Dienstliche E-Mail' : 'Work email address'}
+                    className="w-full rounded-xl bg-[#1D2E23] border border-[#2B4032] px-3 py-2 text-xs text-canvas placeholder:text-sage outline-none focus:border-lime"
+                  />
+                  <input
+                    value={b2bQuoteNotes}
+                    onChange={(e) => setB2bQuoteNotes(e.target.value)}
+                    placeholder={isDe ? 'Optional: Starttermin oder Fragen' : 'Optional: target launch date or notes'}
+                    className="w-full rounded-xl bg-[#1D2E23] border border-[#2B4032] px-3 py-2 text-xs text-canvas placeholder:text-sage outline-none focus:border-lime"
+                  />
+                  <label className="flex items-start gap-2 text-[11px] text-sage cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={b2bQuoteConsent}
+                      onChange={(e) => setB2bQuoteConsent(e.target.checked)}
+                      className="mt-0.5 accent-lime"
+                    />
+                    <span>
+                      {isDe
+                        ? 'Einwilligung zur EU-DSGVO-Verarbeitung (Art. 6 Abs. 1 lit. a/b DSGVO) für dieses Lizenzangebot.'
+                        : 'I consent to EU GDPR processing (Art. 6(1)(a)/(b)) for this license quote request.'}
+                    </span>
+                  </label>
+                  {b2bQuoteError && (
+                    <p className="text-[11px] font-bold text-red-300">{b2bQuoteError}</p>
+                  )}
+                  {b2bQuoteStatus && (
+                    <p className="text-[11px] font-bold text-lime">{b2bQuoteStatus}</p>
+                  )}
+                  <button
+                    type="submit"
+                    disabled={b2bQuoteBusy}
+                    className="w-full rounded-full bg-lime py-2 text-xs font-extrabold text-dark disabled:opacity-50"
+                  >
+                    {b2bQuoteBusy
+                      ? '...'
+                      : isDe
+                        ? `Angebot für ${b2bSeats} Plätze anfordern`
+                        : `Submit Quote Request (${b2bSeats} seats)`}
+                  </button>
+                </form>
+              )}
             </div>
           </section>
         </div>

@@ -12,6 +12,24 @@ import { useLanguage } from '../../src/context/LanguageContext';
 import { api } from '../../src/services/api';
 import { COLORS } from '../../src/theme/tokens';
 
+type RunPreset = 'tomorrow' | 'in3days' | 'sunday';
+
+function computePresetDateIso(preset: RunPreset): string {
+  const d = new Date();
+  if (preset === 'tomorrow') {
+    d.setDate(d.getDate() + 1);
+    d.setHours(18, 0, 0, 0);
+  } else if (preset === 'in3days') {
+    d.setDate(d.getDate() + 3);
+    d.setHours(18, 0, 0, 0);
+  } else {
+    const daysUntilSunday = (7 - d.getDay()) % 7 || 7;
+    d.setDate(d.getDate() + daysUntilSunday);
+    d.setHours(10, 0, 0, 0);
+  }
+  return d.toISOString();
+}
+
 export default function ClubsScreen() {
   const { token, user, setUser } = useAuth();
   const { lang, t } = useLanguage();
@@ -26,6 +44,10 @@ export default function ClubsScreen() {
   const [city, setCity] = useState('Munich');
   const [institution, setInstitution] = useState('');
   const [description, setDescription] = useState('');
+  const [showCreateEvent, setShowCreateEvent] = useState(false);
+  const [eventTitle, setEventTitle] = useState('');
+  const [eventLocation, setEventLocation] = useState('');
+  const [eventPreset, setEventPreset] = useState<RunPreset>('tomorrow');
   const [busy, setBusy] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
@@ -128,6 +150,43 @@ export default function ClubsScreen() {
       await loadData();
     } catch (err: unknown) {
       setErrorMsg(err instanceof Error ? err.message : 'Unable to create running club');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleCreateEvent = async () => {
+    if (!user.clubId) {
+      setErrorMsg(
+        lang === 'de'
+          ? 'Bitte tritt zuerst einem Laufclub bei, um einen Lauf zu planen.'
+          : 'Please join a running club first to schedule a run.'
+      );
+      return;
+    }
+    if (eventTitle.trim().length < 2 || eventLocation.trim().length < 2) {
+      setErrorMsg(
+        lang === 'de'
+          ? 'Bitte Titel und Treffpunkt (mind. 2 Zeichen) angeben.'
+          : 'Please enter a run title and meeting location (min. 2 chars).'
+      );
+      return;
+    }
+    setBusy(true);
+    setErrorMsg(null);
+    try {
+      await api.createClubEvent({
+        clubId: user.clubId,
+        title: eventTitle.trim(),
+        location: eventLocation.trim(),
+        dateTime: computePresetDateIso(eventPreset),
+      });
+      setEventTitle('');
+      setEventLocation('');
+      setShowCreateEvent(false);
+      await loadData();
+    } catch (err: unknown) {
+      setErrorMsg(err instanceof Error ? err.message : 'Unable to schedule run event');
     } finally {
       setBusy(false);
     }
@@ -299,7 +358,80 @@ export default function ClubsScreen() {
         })}
 
         {/* Upcoming Joint Runs */}
-        <Text style={{ fontSize: 18, fontWeight: '900', color: COLORS.dark }}>{t('upcomingRuns')}</Text>
+        <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
+          <Text style={{ fontSize: 18, fontWeight: '900', color: COLORS.dark }}>{t('upcomingRuns')}</Text>
+          {user.clubId && (
+            <Pressable
+              onPress={() => setShowCreateEvent((v) => !v)}
+              style={{ backgroundColor: COLORS.dark, paddingHorizontal: 12, paddingVertical: 7, borderRadius: 999 }}
+            >
+              <Text style={{ color: COLORS.lime, fontWeight: '800', fontSize: 12 }}>
+                {showCreateEvent
+                  ? lang === 'de'
+                    ? 'Schließen'
+                    : 'Close'
+                  : lang === 'de'
+                    ? '+ Lauf planen'
+                    : '+ Schedule Run'}
+              </Text>
+            </Pressable>
+          )}
+        </View>
+
+        {showCreateEvent && user.clubId && (
+          <Card style={{ gap: 10 }}>
+            <Text style={{ fontSize: 15, fontWeight: '800', color: COLORS.dark }}>
+              {lang === 'de' ? 'Club-Lauf organisieren' : 'Organize a Club Run'}
+            </Text>
+            <TextInput
+              value={eventTitle}
+              onChangeText={setEventTitle}
+              placeholder={lang === 'de' ? '5 km Feierabend-Lauf' : '5K Evening Social Run'}
+              style={inputStyle}
+            />
+            <TextInput
+              value={eventLocation}
+              onChangeText={setEventLocation}
+              placeholder={lang === 'de' ? 'Treffpunkt (z. B. Englischer Garten)' : 'Meeting spot (e.g. Englischer Garten)'}
+              style={inputStyle}
+            />
+            <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
+              {(
+                [
+                  { id: 'tomorrow', en: 'Tomorrow 18:00', de: 'Morgen 18:00' },
+                  { id: 'in3days', en: 'In 3 Days 18:00', de: 'In 3 Tagen 18:00' },
+                  { id: 'sunday', en: 'Next Sunday 10:00', de: 'Nächster Sonntag 10:00' },
+                ] as const
+              ).map((opt) => {
+                const active = eventPreset === opt.id;
+                return (
+                  <Pressable
+                    key={opt.id}
+                    onPress={() => setEventPreset(opt.id)}
+                    style={{
+                      backgroundColor: active ? COLORS.lime : '#F6F7F4',
+                      borderWidth: 1,
+                      borderColor: active ? COLORS.dark : COLORS.border,
+                      paddingHorizontal: 12,
+                      paddingVertical: 7,
+                      borderRadius: 999,
+                    }}
+                  >
+                    <Text style={{ fontSize: 12, fontWeight: '800', color: COLORS.dark }}>
+                      {lang === 'de' ? opt.de : opt.en}
+                    </Text>
+                  </Pressable>
+                );
+              })}
+            </View>
+            <Button
+              title={lang === 'de' ? 'Lauf veröffentlichen' : 'Publish Club Run'}
+              onPress={handleCreateEvent}
+              loading={busy}
+              variant="lime"
+            />
+          </Card>
+        )}
         {events.map((evt) => (
           <Card key={evt.id} style={{ gap: 8 }}>
             <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-start', gap: 10 }}>

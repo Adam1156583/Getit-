@@ -255,6 +255,24 @@ export const api = {
     return { event: data as unknown as ClubEvent };
   },
 
+  createClubEvent: async (payload: {
+    clubId: string;
+    title: string;
+    location: string;
+    dateTime: string;
+    sponsorName?: string;
+  }): Promise<{ event: ClubEvent }> => {
+    const { data, error } = await supabase.rpc('create_club_event', {
+      p_club_id: payload.clubId,
+      p_title: payload.title,
+      p_location: payload.location,
+      p_date_time: payload.dateTime,
+      p_sponsor_name: payload.sponsorName,
+    });
+    throwIfError(error);
+    return { event: data as unknown as ClubEvent };
+  },
+
   getBattles: async (): Promise<{ battles: WeeklyBattle[] }> => {
     const { data, error } = await supabase
       .from('weekly_battles')
