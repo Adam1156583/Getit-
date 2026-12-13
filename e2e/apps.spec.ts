@@ -150,6 +150,17 @@ test.describe('getit! Live End-to-End Browser QA', () => {
       () => document.documentElement.scrollWidth > window.innerWidth
     );
     expect(hasOverflow).toBe(false);
+
+    // Verify § 7 UWG Double Opt-In URL confirmation token handling cleans URL & renders notice
+    await page.goto(
+      'http://localhost:5174/?confirm_waitlist=00000000-0000-0000-0000-000000000000',
+      { waitUntil: 'networkidle' }
+    );
+    await expect(page.getByTestId('doi-status-banner')).toContainText(
+      /invalid or the signup has already been erased/i
+    );
+    expect(page.url()).not.toContain('confirm_waitlist=');
+
     expect(forbiddenThirdPartyRequests).toEqual([]);
     expect(pageErrors).toEqual([]);
     expect(consoleErrors).toEqual([]);
@@ -356,6 +367,7 @@ test.describe('getit! Live End-to-End Browser QA', () => {
       () => document.documentElement.scrollWidth > window.innerWidth
     );
     expect(hasOverflow).toBe(false);
+
     expect(forbiddenThirdPartyRequests).toEqual([]);
     expect(pageErrors).toEqual([]);
     expect(consoleErrors).toEqual([]);

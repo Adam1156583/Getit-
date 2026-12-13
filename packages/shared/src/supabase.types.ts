@@ -221,6 +221,62 @@ export type Database = {
           },
         ]
       }
+      partner_invites: {
+        Row: {
+          created_at: string
+          created_by: string
+          expires_at: string
+          id: string
+          invite_code: string
+          partner_id: string
+          used_at: string | null
+          used_by: string | null
+        }
+        ComputedFields: never
+        Insert: {
+          created_at?: string
+          created_by: string
+          expires_at?: string
+          id?: string
+          invite_code?: string
+          partner_id: string
+          used_at?: string | null
+          used_by?: string | null
+        }
+        Update: {
+          created_at?: string
+          created_by?: string
+          expires_at?: string
+          id?: string
+          invite_code?: string
+          partner_id?: string
+          used_at?: string | null
+          used_by?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "partner_invites_created_by_fkey"
+            columns: ["created_by"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "partner_invites_partner_id_fkey"
+            columns: ["partner_id"]
+            isOneToOne: false
+            referencedRelation: "partners"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "partner_invites_used_by_fkey"
+            columns: ["used_by"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       partner_members: {
         Row: {
           created_at: string
@@ -645,6 +701,8 @@ export type Database = {
         Row: {
           age_16_plus_confirmed: boolean
           city: string
+          confirmation_token: string
+          confirmed_at: string | null
           consent_version: string
           created_at: string
           double_opt_in_required: boolean
@@ -658,6 +716,8 @@ export type Database = {
         Insert: {
           age_16_plus_confirmed: boolean
           city: string
+          confirmation_token?: string
+          confirmed_at?: string | null
           consent_version?: string
           created_at?: string
           double_opt_in_required?: boolean
@@ -670,6 +730,8 @@ export type Database = {
         Update: {
           age_16_plus_confirmed?: boolean
           city?: string
+          confirmation_token?: string
+          confirmed_at?: string | null
           consent_version?: string
           created_at?: string
           double_opt_in_required?: boolean
@@ -738,6 +800,11 @@ export type Database = {
       [_ in never]: never
     }
     Functions: {
+      admin_get_overview: { Args: Record<PropertyKey, never>; Returns: Json }
+      admin_trigger_battle_settlement: {
+        Args: Record<PropertyKey, never>
+        Returns: Json
+      }
       apply_referral_code: { Args: { p_code: string }; Returns: Json }
       checkin_habit: {
         Args: { p_checked_items?: string[]; p_pillar: string; p_value?: number }
@@ -786,6 +853,7 @@ export type Database = {
           isSetofReturn: false
         }
       }
+      confirm_waitlist_doi: { Args: { p_token: string }; Returns: Json }
       create_club_event: {
         Args: {
           p_club_id: string
@@ -858,6 +926,24 @@ export type Database = {
         Args: { p_challenge_id: string }
         Returns: Json
       }
+      partner_accept_invite: {
+        Args: { p_invite_code: string }
+        Returns: {
+          b2b_license_type: string
+          category: string
+          commission_eur_per_redemption: number
+          created_at: string
+          id: string
+          is_demo: boolean
+          name: string
+        }
+        SetofOptions: {
+          from: "*"
+          to: "partners"
+          isOneToOne: true
+          isSetofReturn: false
+        }
+      }
       partner_claim_demo_partner: {
         Args: { p_partner_id: string }
         Returns: {
@@ -887,6 +973,7 @@ export type Database = {
         }
         Returns: Json
       }
+      partner_create_invite: { Args: { p_partner_id: string }; Returns: Json }
       partner_create_offer: {
         Args: {
           p_category: string

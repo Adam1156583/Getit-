@@ -22,6 +22,7 @@ export function PartnerOnboarding({ lang, onLinked, onSignOut }: PartnerOnboardi
   const [name, setName] = useState('');
   const [category, setCategory] = useState<PartnerCategory>('supermarket');
   const [commission, setCommission] = useState('1.50');
+  const [inviteCode, setInviteCode] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [legalTab, setLegalTab] = useState<PartnerLegalTab>(null);
@@ -68,6 +69,25 @@ export function PartnerOnboarding({ lang, onLinked, onSignOut }: PartnerOnboardi
       onLinked();
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Unable to link partner');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleAcceptInvite = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const cleaned = inviteCode.trim().toUpperCase();
+    if (!cleaned) return;
+    setBusy(true);
+    setError(null);
+    try {
+      const { error: err } = await supabase.rpc('partner_accept_invite', {
+        p_invite_code: cleaned,
+      });
+      if (err) throw err;
+      onLinked();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Invalid or expired invite code');
     } finally {
       setBusy(false);
     }
@@ -140,6 +160,28 @@ export function PartnerOnboarding({ lang, onLinked, onSignOut }: PartnerOnboardi
             </button>
           </form>
 
+          <div className="space-y-4">
+            <form onSubmit={handleAcceptInvite} className="rounded-3xl bg-surface border border-border p-5 space-y-3">
+              <p className="text-sm font-extrabold text-dark">
+                {lang === 'de' ? 'Mit Team-Einladungscode beitreten' : 'Join Existing Partner via Invite Code'}
+              </p>
+              <div className="flex gap-2">
+                <input
+                  value={inviteCode}
+                  onChange={(e) => setInviteCode(e.target.value)}
+                  placeholder="PARTNER-XXXXXXXX"
+                  className="flex-1 rounded-xl border border-border bg-canvas px-3 py-2 text-xs font-mono uppercase"
+                />
+                <button
+                  type="submit"
+                  disabled={busy}
+                  className="rounded-full bg-dark px-4 py-2 text-xs font-extrabold text-lime"
+                >
+                  {lang === 'de' ? 'Beitreten' : 'Join'}
+                </button>
+              </div>
+            </form>
+
           <div className="rounded-3xl bg-dark text-canvas p-6 space-y-4">
             <div className="flex items-center gap-2 text-lime font-extrabold">
               <Sparkles className="h-5 w-5" />
@@ -170,6 +212,7 @@ export function PartnerOnboarding({ lang, onLinked, onSignOut }: PartnerOnboardi
                 </button>
               ))}
             </div>
+          </div>
           </div>
         </div>
 

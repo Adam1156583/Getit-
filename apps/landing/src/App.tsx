@@ -57,6 +57,7 @@ export default function App() {
   const [b2bBusy, setB2bBusy] = useState(false);
   const [b2bSubmitted, setB2bSubmitted] = useState(false);
   const [b2bError, setB2bError] = useState<string | null>(null);
+  const [doiStatus, setDoiStatus] = useState<{ confirmed: boolean; city?: string } | null>(null);
 
   const isDe = lang === 'de';
   const rewardEstimate = useMemo(
@@ -82,6 +83,18 @@ export default function App() {
 
   useEffect(() => {
     refreshCount();
+    if (typeof window !== 'undefined') {
+      const token = new URLSearchParams(window.location.search).get('confirm_waitlist')?.trim();
+      if (token && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(token)) {
+        supabase
+          .rpc('confirm_waitlist_doi', { p_token: token })
+          .then(({ data }) => {
+            const res = data as { confirmed?: boolean; city?: string } | null;
+            setDoiStatus({ confirmed: Boolean(res?.confirmed), city: res?.city });
+          });
+        window.history.replaceState({}, '', window.location.pathname + window.location.hash);
+      }
+    }
   }, []);
 
   useEffect(() => {
@@ -117,10 +130,11 @@ export default function App() {
       return;
     }
 
+    const normalizedEmail = email.trim().toLowerCase();
     setBusy(true);
     try {
       const { error: insertErr } = await supabase.from('waitlist_signups').insert({
-        email: email.trim().toLowerCase(),
+        email: normalizedEmail,
         city,
         age_16_plus_confirmed: true,
         gdpr_consent_accepted: true,
@@ -139,6 +153,9 @@ export default function App() {
 
       setSubmitted('new');
       setEmail('');
+      void supabase.functions.invoke('waitlist-send-doi', {
+        body: { email: normalizedEmail, lang },
+      }).catch(() => {});
       await refreshCount();
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Unable to join waitlist');
@@ -219,6 +236,22 @@ export default function App() {
     <div className="min-h-screen bg-canvas text-dark">
       {/* Header */}
       <header className="sticky top-0 z-30 border-b border-border bg-canvas/90 backdrop-blur">
+        {doiStatus && (
+          <div
+            data-testid="doi-status-banner"
+            className={`px-6 py-2.5 text-center text-xs font-extrabold ${
+              doiStatus.confirmed ? 'bg-lime text-dark' : 'bg-dark text-lime'
+            }`}
+          >
+            {doiStatus.confirmed
+              ? isDe
+                ? `Wartelisten-Platz (§ 7 UWG Double-Opt-In) für ${doiStatus.city ?? 'EU'} erfolgreich bestätigt!`
+                : `Waitlist registration (§ 7 UWG Double Opt-In) confirmed for ${doiStatus.city ?? 'EU'}!`
+              : isDe
+                ? 'Dieser Bestätigungslink ist ungültig oder die E-Mail wurde bereits gelöscht.'
+                : 'This waitlist confirmation link is invalid or the signup has already been erased.'}
+          </div>
+        )}
         <div className="mx-auto flex max-w-6xl items-center justify-between px-6 py-4">
           <div className="flex items-center gap-3">
             <span className="text-2xl font-black tracking-tight">

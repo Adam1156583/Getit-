@@ -47,6 +47,37 @@ interface DashboardPayload {
   activeSampleVouchers: Array<{ code: string; title: string; partnerName: string; expiresAt: string }>;
 }
 
+interface AdminOverviewPayload {
+  isAdmin: boolean;
+  counts?: {
+    users: number;
+    partners: number;
+    waitlistTotal: number;
+    waitlistConfirmed: number;
+    b2bInquiriesCount: number;
+  };
+  recentB2bInquiries?: Array<{
+    id: string;
+    organizationName: string;
+    organizationType: string;
+    contactEmail: string;
+    estimatedSeats: number;
+    notes: string;
+    source: string;
+    createdAt: string;
+  }>;
+  activeBattles?: Array<{
+    id: string;
+    weekLabel: string;
+    clubAName: string;
+    clubBName: string;
+    clubAScore: number;
+    clubBScore: number;
+    endsAt: string;
+    status: string;
+  }>;
+}
+
 export default function App() {
   const [session, setSession] = useState<Session | null>(null);
   const [authReady, setAuthReady] = useState(false);
@@ -101,6 +132,8 @@ export default function App() {
   const [editOfferCost, setEditOfferCost] = useState('200');
   const [editOfferDiscount, setEditOfferDiscount] = useState('');
   const [legalTab, setLegalTab] = useState<PartnerLegalTab>(null);
+  const [generatedInvite, setGeneratedInvite] = useState<{ code: string; expiresAt: string } | null>(null);
+  const [adminOverview, setAdminOverview] = useState<AdminOverviewPayload | null>(null);
 
   const isDe = lang === 'de';
 
@@ -139,15 +172,20 @@ export default function App() {
     if (!session) return;
     setLoadingDash(true);
     try {
-      const [dashRes, histRes] = await Promise.all([
+      const [dashRes, histRes, adminRes] = await Promise.all([
         supabase.rpc('partner_get_dashboard'),
         supabase.rpc('partner_get_redemption_history'),
+        supabase.rpc('admin_get_overview'),
       ]);
       if (dashRes.error) throw dashRes.error;
       const payload = dashRes.data as unknown as DashboardPayload;
       setDashboard(payload);
       if (!histRes.error && Array.isArray(histRes.data)) {
         setHistory(histRes.data as unknown as RedemptionHistoryItem[]);
+      }
+      if (!adminRes.error && adminRes.data) {
+        const ov = adminRes.data as unknown as AdminOverviewPayload;
+        setAdminOverview(ov.isAdmin ? ov : null);
       }
       if (payload.partners.length > 0) {
         setSelectedPartnerId((prev) =>
@@ -1239,6 +1277,151 @@ export default function App() {
             </div>
           )}
         </section>
+
+        {/* Team Staff Invite Code Generator */}
+        {selectedPartnerId && (
+          <section className="rounded-3xl bg-surface border border-border p-6 flex flex-wrap items-center justify-between gap-4">
+            <div className="space-y-1">
+              <h2 className="font-black text-base">
+                {isDe ? 'Mitarbeiter-Zugangscode erstellen' : 'Team Staff Invite Code'}
+              </h2>
+              <p className="text-xs text-muted">
+                {isDe
+                  ? 'Erstelle einen 7 Tage gültigen Einmal-Code, um weitere Kassen-Mitarbeiter einzuladen.'
+                  : 'Generate a single-use 7-day invite code to onboard store staff onto your organization.'}
+              </p>
+              {generatedInvite && (
+                <div className="pt-1 flex items-center gap-2 flex-wrap">
+                  <span className="rounded-xl bg-dark px-3 py-1.5 font-mono text-xs font-extrabold text-lime">
+                    {generatedInvite.code}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      navigator.clipboard?.writeText(generatedInvite.code).catch(() => {});
+                      setStatusMsg(isDe ? 'Einladungscode kopiert!' : 'Invite code copied!');
+                    }}
+                    className="rounded-full border border-border px-3 py-1 text-xs font-bold text-dark hover:border-dark"
+                  >
+                    {isDe ? 'Kopieren' : 'Copy'}
+                  </button>
+                  <span className="text-[11px] text-muted">
+                    {isDe ? 'Gültig bis' : 'Expires'}: {new Date(generatedInvite.expiresAt).toLocaleDateString()}
+                  </span>
+                </div>
+              )}
+            </div>
+            <button
+              type="button"
+              disabled={busy}
+              onClick={async () => {
+                setBusy(true);
+                setErrorMsg(null);
+                try {
+                  const { data, error } = await supabase.rpc('partner_create_invite', {
+                    p_partner_id: selectedPartnerId,
+                  });
+                  if (error) throw error;
+                  const payload = data as { inviteCode: string; expiresAt: string };
+                  setGeneratedInvite({ code: payload.inviteCode, expiresAt: payload.expiresAt });
+                } catch (err) {
+                  setErrorMsg(err instanceof Error ? err.message : 'Unable to generate invite code');
+                } finally {
+                  setBusy(false);
+                }
+              }}
+              className="rounded-full bg-dark px-4 py-2 text-xs font-extrabold text-lime disabled:opacity-50"
+            >
+              + {isDe ? 'Team-Code erstellen' : 'Generate Invite Code'}
+            </button>
+          </section>
+        )}
+
+        {/* Admin Operations Panel (visible strictly when profiles.role = 'admin') */}
+        {adminOverview?.isAdmin && adminOverview.counts && (
+          <section className="rounded-3xl bg-dark text-canvas p-6 space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <h2 className="font-black text-lg text-lime">
+                  {isDe ? 'Admin-Konsole (Plattform-Übersicht)' : 'Admin Operations Panel'}
+                </h2>
+                <p className="text-xs text-sage">
+                  {isDe
+                    ? 'Nur für Operatoren mit role = admin sichtbar • B2B-Leads & Battle-Auswertung'
+                    : 'Restricted to operators with role = admin • B2B Leads & Weekly Battle Settlement'}
+                </p>
+              </div>
+              <button
+                type="button"
+                disabled={busy}
+                onClick={async () => {
+                  setBusy(true);
+                  setErrorMsg(null);
+                  try {
+                    const { data, error } = await supabase.rpc('admin_trigger_battle_settlement');
+                    if (error) throw error;
+                    const res = data as { settledCount: number };
+                    setStatusMsg(
+                      isDe
+                        ? `${res.settledCount} abgelaufene Battles ausgewertet.`
+                        : `Settled ${res.settledCount} expired weekly battle(s).`
+                    );
+                    await loadDashboard();
+                  } catch (err) {
+                    setErrorMsg(err instanceof Error ? err.message : 'Battle settlement failed');
+                  } finally {
+                    setBusy(false);
+                  }
+                }}
+                className="rounded-full bg-lime px-4 py-2 text-xs font-extrabold text-dark disabled:opacity-50"
+              >
+                {isDe ? 'Abgelaufene Battles auswerten' : 'Settle Expired Battles'}
+              </button>
+            </div>
+
+            <div className="grid gap-3 sm:grid-cols-5">
+              {[
+                { label: isDe ? 'Nutzer' : 'Users', val: adminOverview.counts.users },
+                { label: isDe ? 'Partner' : 'Partners', val: adminOverview.counts.partners },
+                { label: 'Waitlist Total', val: adminOverview.counts.waitlistTotal },
+                { label: 'Waitlist DOI ✓', val: adminOverview.counts.waitlistConfirmed },
+                { label: 'B2B Leads', val: adminOverview.counts.b2bInquiriesCount },
+              ].map((stat) => (
+                <div key={stat.label} className="rounded-2xl bg-[#1D2E23] p-3">
+                  <p className="text-[10px] font-bold uppercase text-sage">{stat.label}</p>
+                  <p className="text-xl font-black text-lime mt-0.5">{stat.val}</p>
+                </div>
+              ))}
+            </div>
+
+            {adminOverview.recentB2bInquiries && adminOverview.recentB2bInquiries.length > 0 && (
+              <div className="overflow-x-auto pt-2">
+                <table className="w-full text-left text-xs">
+                  <thead>
+                    <tr className="border-b border-[#2B4032] text-sage uppercase">
+                      <th className="py-2 pr-4">Organization</th>
+                      <th className="py-2 pr-4">Type</th>
+                      <th className="py-2 pr-4">Contact Email</th>
+                      <th className="py-2 pr-4">Seats</th>
+                      <th className="py-2">Source</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {adminOverview.recentB2bInquiries.map((inq) => (
+                      <tr key={inq.id} className="border-b border-[#223528]">
+                        <td className="py-2 pr-4 font-bold text-canvas">{inq.organizationName}</td>
+                        <td className="py-2 pr-4 text-sage">{inq.organizationType}</td>
+                        <td className="py-2 pr-4 font-mono text-lime">{inq.contactEmail}</td>
+                        <td className="py-2 pr-4">{inq.estimatedSeats}</td>
+                        <td className="py-2 text-sage">{inq.source}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </section>
+        )}
       </main>
 
       <footer className="border-t border-border bg-surface mt-8">
