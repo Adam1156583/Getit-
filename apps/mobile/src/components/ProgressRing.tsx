@@ -50,11 +50,14 @@ export function ProgressRing({
         />
       </Svg>
       <Text
+        numberOfLines={1}
         style={{
           position: 'absolute',
-          fontSize: 13,
+          fontSize: (label ?? '').length > 4 ? 10 : 13,
           fontWeight: '800',
           color: COLORS.dark,
+          textAlign: 'center',
+          maxWidth: size - strokeWidth * 2,
         }}
       >
         {label ?? `${Math.round(clamped * 100)}%`}

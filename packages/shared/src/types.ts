@@ -2,7 +2,12 @@ export type Language = 'en' | 'de';
 
 export type HabitPillar = 'movement' | 'nutrition' | 'sleep' | 'screen_time';
 
-export type HealthSource = 'manual' | 'mock_healthkit' | 'mock_health_connect';
+export type HealthSource =
+  | 'manual'
+  | 'mock_healthkit'
+  | 'mock_health_connect'
+  | 'apple_healthkit'
+  | 'google_health_connect';
 
 export type SubscriptionTier = 'free' | 'premium_monthly' | 'premium_yearly';
 
@@ -62,6 +67,7 @@ export interface UserProfile {
   longestStreak: number;
   streakFreezesRemaining: number;
   lastCompletedDate: string | null;
+  lastFreezeDate?: string | null;
   pointsBalance: number;
   clubId: string | null;
   dailyReminderEnabled?: boolean;

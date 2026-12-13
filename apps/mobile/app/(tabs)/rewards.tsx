@@ -47,6 +47,8 @@ export default function RewardsScreen() {
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const mountedRef = useRef(true);
   const reqSeqRef = useRef(0);
+  const activeUserIdRef = useRef<string | null>(user?.id ?? null);
+  activeUserIdRef.current = user?.id ?? null;
 
   useEffect(() => {
     mountedRef.current = true;
@@ -66,18 +68,23 @@ export default function RewardsScreen() {
 
   const loadAll = useCallback(async () => {
     if (!user?.id || !user.onboardingCompleted) return;
+    const reqUid = user.id;
     const seq = ++reqSeqRef.current;
-    const [rewRes, vchRes, impRes] = await Promise.all([
+    const [rewRes, vchRes, impRes, profileRes] = await Promise.all([
       api.getRewards(category),
-      api.getMyVouchers(user.id),
+      api.getMyVouchers(reqUid),
       api.getCommunityImpact(),
+      api.getProfile(reqUid).catch(() => null),
     ]);
-    if (!mountedRef.current || seq !== reqSeqRef.current) return;
+    if (!mountedRef.current || seq !== reqSeqRef.current || activeUserIdRef.current !== reqUid) return;
     setRewards(rewRes.rewards);
     setVouchers(vchRes.vouchers);
     setImpact(impRes.impact);
+    if (profileRes) {
+      setUser(profileRes);
+    }
     setErrorMsg(null);
-  }, [user?.id, user?.onboardingCompleted, category]);
+  }, [user?.id, user?.onboardingCompleted, category, setUser]);
 
   useFocusEffect(
     useCallback(() => {
@@ -142,13 +149,14 @@ export default function RewardsScreen() {
   };
 
   const handleRedeem = async (reward: Reward) => {
-    if (busyId !== null) return;
+    if (busyId !== null || !user?.id) return;
+    const reqUid = user.id;
     setBusyId(reward.id);
     setFeedback(null);
     setErrorMsg(null);
     try {
       const res = await api.redeemReward(reward.id);
-      if (!mountedRef.current) return;
+      if (!mountedRef.current || activeUserIdRef.current !== reqUid) return;
       setUser(res.user);
       if (res.donated) {
         setFeedback(
@@ -161,7 +169,7 @@ export default function RewardsScreen() {
       }
       loadAll().catch(() => {});
     } catch (e: unknown) {
-      if (mountedRef.current) {
+      if (mountedRef.current && activeUserIdRef.current === reqUid) {
         setErrorMsg(
           getErrorMessage(e, isDe ? 'Prämie konnte nicht eingelöst werden.' : 'Unable to redeem reward')
         );

@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
-import { Pressable, ScrollView, Switch, Text, TextInput, View } from 'react-native';
+import { ActivityIndicator, Pressable, ScrollView, Switch, Text, TextInput, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { useRouter } from 'expo-router';
+import { Redirect, useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { ALL_PILLARS, HealthPermissions, LEGAL_POLICY_VERSION, PILLAR_LABELS, getErrorMessage, isAtLeast16 } from '@getit/shared';
 import { BrandLogo } from '../../src/components/BrandLogo';
@@ -14,7 +14,7 @@ import { COLORS } from '../../src/theme/tokens';
 
 export default function RegisterScreen() {
   const router = useRouter();
-  const { register } = useAuth();
+  const { register, loading, user, token, passwordRecoveryMode } = useAuth();
   const { lang, t } = useLanguage();
 
   const [displayName, setDisplayName] = useState('');
@@ -35,6 +35,24 @@ export default function RegisterScreen() {
 
   const dobValid16Plus = isAtLeast16(dateOfBirth);
   const anyHealthEnabled = Object.values(permissions).some(Boolean);
+
+  if (loading) {
+    return (
+      <SafeAreaView style={{ flex: 1, backgroundColor: COLORS.canvas }}>
+        <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center' }}>
+          <ActivityIndicator size="large" color={COLORS.lime} />
+        </View>
+      </SafeAreaView>
+    );
+  }
+
+  if (passwordRecoveryMode) {
+    return <Redirect href="/(auth)/reset-password" />;
+  }
+
+  if (user && token) {
+    return <Redirect href={user.onboardingCompleted ? '/(tabs)' : '/(auth)/onboarding'} />;
+  }
 
   const handleSubmit = async () => {
     setError(null);

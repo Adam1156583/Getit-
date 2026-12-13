@@ -5,12 +5,12 @@ import { createClient } from '@supabase/supabase-js';
 import { Database } from '@getit/shared';
 
 const SUPABASE_URL =
-  process.env.EXPO_PUBLIC_SUPABASE_URL ?? 'https://zhfxoktchfrbjszkkngq.supabase.co';
+  process.env.EXPO_PUBLIC_SUPABASE_URL?.trim() || 'https://zhfxoktchfrbjszkkngq.supabase.co';
 const SUPABASE_PUBLISHABLE_KEY =
-  process.env.EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY ??
+  process.env.EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY?.trim() ||
   'sb_publishable_ZukYmaz7Q9CZ_WTrsxYzrw_nqCJWcAb';
 
-const CHUNK_SIZE = 1800;
+const CHUNK_SIZE = 900;
 const webMemoryFallback = new Map<string, string>();
 
 async function readChunkedNative(key: string): Promise<string | null> {
@@ -44,9 +44,10 @@ async function readChunkedNative(key: string): Promise<string | null> {
 }
 
 async function writeChunkedNative(key: string, value: string): Promise<void> {
+  let prevCount = 0;
   try {
     const prevCountRaw = await SecureStore.getItemAsync(`${key}__chunks`);
-    const prevCount = prevCountRaw ? Number.parseInt(prevCountRaw, 10) || 0 : 0;
+    prevCount = prevCountRaw ? Number.parseInt(prevCountRaw, 10) || 0 : 0;
 
     if (value.length <= CHUNK_SIZE) {
       await SecureStore.setItemAsync(key, value);
@@ -70,6 +71,12 @@ async function writeChunkedNative(key: string, value: string): Promise<void> {
     }
     await AsyncStorage.removeItem(key).catch(() => {});
   } catch {
+    const maxChunksToClear = Math.max(prevCount, Math.ceil(value.length / CHUNK_SIZE));
+    await SecureStore.deleteItemAsync(`${key}__chunks`).catch(() => {});
+    await SecureStore.deleteItemAsync(key).catch(() => {});
+    for (let i = 0; i < maxChunksToClear; i++) {
+      await SecureStore.deleteItemAsync(`${key}__chunk_${i}`).catch(() => {});
+    }
     await AsyncStorage.setItem(key, value).catch(() => {});
   }
 }

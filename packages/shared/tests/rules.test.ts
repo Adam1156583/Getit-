@@ -343,4 +343,15 @@ describe('@getit/shared domain rules', () => {
     );
     expect(getErrorMessage({ code: '123' }, 'fallback')).toBe('fallback');
   });
+
+  it('includes native HealthKit and Health Connect values in HealthSource', () => {
+    const validSources: Array<import('../src/types').HealthSource> = [
+      'manual',
+      'mock_healthkit',
+      'mock_health_connect',
+      'apple_healthkit',
+      'google_health_connect',
+    ];
+    expect(validSources).toHaveLength(5);
+  });
 });

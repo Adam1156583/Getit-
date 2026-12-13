@@ -38,15 +38,15 @@ jobs:
         env:
           VITE_BASE_PATH: /Getit-/
           VITE_GITHUB_PAGES: 'true'
-          VITE_SUPABASE_URL: ${{ vars.SUPABASE_URL }}
-          VITE_SUPABASE_PUBLISHABLE_KEY: ${{ vars.SUPABASE_PUBLISHABLE_KEY }}
+          VITE_SUPABASE_URL: ${{ vars.SUPABASE_URL || 'https://zhfxoktchfrbjszkkngq.supabase.co' }}
+          VITE_SUPABASE_PUBLISHABLE_KEY: ${{ vars.SUPABASE_PUBLISHABLE_KEY || 'sb_publishable_ZukYmaz7Q9CZ_WTrsxYzrw_nqCJWcAb' }}
 
       - name: Build Partner & B2B Portal (/Getit-/partner/)
         run: npm run build:partner
         env:
           VITE_BASE_PATH: /Getit-/partner/
-          VITE_SUPABASE_URL: ${{ vars.SUPABASE_URL }}
-          VITE_SUPABASE_PUBLISHABLE_KEY: ${{ vars.SUPABASE_PUBLISHABLE_KEY }}
+          VITE_SUPABASE_URL: ${{ vars.SUPABASE_URL || 'https://zhfxoktchfrbjszkkngq.supabase.co' }}
+          VITE_SUPABASE_PUBLISHABLE_KEY: ${{ vars.SUPABASE_PUBLISHABLE_KEY || 'sb_publishable_ZukYmaz7Q9CZ_WTrsxYzrw_nqCJWcAb' }}
 
       - name: Export Consumer Web App (/Getit-/app)
         working-directory: apps/mobile
@@ -54,8 +54,8 @@ jobs:
         env:
           EXPO_NO_TELEMETRY: '1'
           EXPO_PUBLIC_BASE_URL: /Getit-/app
-          EXPO_PUBLIC_SUPABASE_URL: ${{ vars.SUPABASE_URL }}
-          EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY: ${{ vars.SUPABASE_PUBLISHABLE_KEY }}
+          EXPO_PUBLIC_SUPABASE_URL: ${{ vars.SUPABASE_URL || 'https://zhfxoktchfrbjszkkngq.supabase.co' }}
+          EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY: ${{ vars.SUPABASE_PUBLISHABLE_KEY || 'sb_publishable_ZukYmaz7Q9CZ_WTrsxYzrw_nqCJWcAb' }}
 
       - name: Assemble combined _site artifact
         run: node scripts/build-gh-pages.mjs

@@ -17,8 +17,9 @@ export function recordDailyCompletion(
     streak_count: number;
     longest_streak: number;
     last_completed_date: string | null;
+    last_freeze_date: string | null;
   }>(
-    'SELECT streak_count, longest_streak, last_completed_date FROM users WHERE id = ?',
+    'SELECT streak_count, longest_streak, last_completed_date, last_freeze_date FROM users WHERE id = ?',
     [userId]
   );
 
@@ -31,7 +32,13 @@ export function recordDailyCompletion(
   }
 
   let nextStreak = 1;
-  if (user.last_completed_date) {
+  const freezeYesterday =
+    Boolean(user.last_freeze_date) &&
+    daysBetweenIso(user.last_freeze_date!, dateIso) === 1 &&
+    Number(user.streak_count) > 0;
+  if (freezeYesterday) {
+    nextStreak = Number(user.streak_count) + 1;
+  } else if (user.last_completed_date) {
     const diff = daysBetweenIso(user.last_completed_date, dateIso);
     if (diff === 1) {
       nextStreak = Number(user.streak_count) + 1;

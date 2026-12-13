@@ -102,9 +102,20 @@ export default function App() {
   useEffect(() => {
     refreshCount();
     if (typeof window !== 'undefined' && !doiProcessedRef.current) {
-      const token = new URLSearchParams(window.location.search).get('confirm_waitlist')?.trim();
-      if (token) {
+      const params = new URLSearchParams(window.location.search);
+      if (params.has('confirm_waitlist')) {
         doiProcessedRef.current = true;
+        const token = params.get('confirm_waitlist')?.trim() ?? '';
+        const cleanUrl = () => {
+          const cleaned = new URLSearchParams(window.location.search);
+          cleaned.delete('confirm_waitlist');
+          const qs = cleaned.toString();
+          window.history.replaceState(
+            {},
+            '',
+            `${window.location.pathname}${qs ? `?${qs}` : ''}${window.location.hash}`
+          );
+        };
         if (/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(token)) {
           supabase
             .rpc('confirm_waitlist_doi', { p_token: token })
@@ -116,7 +127,7 @@ export default function App() {
                 }
                 const res = data as { confirmed?: boolean; city?: string } | null;
                 setDoiStatus({ confirmed: Boolean(res?.confirmed), city: res?.city });
-                window.history.replaceState({}, '', window.location.pathname + window.location.hash);
+                cleanUrl();
               },
               () => {
                 setDoiStatus({ confirmed: false, error: true });
@@ -124,7 +135,7 @@ export default function App() {
             );
         } else {
           setDoiStatus({ confirmed: false });
-          window.history.replaceState({}, '', window.location.pathname + window.location.hash);
+          cleanUrl();
         }
       }
     }
@@ -133,6 +144,8 @@ export default function App() {
   useEffect(() => {
     if (!legalModal) return;
     const prevFocused = document.activeElement as HTMLElement | null;
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
     legalCloseBtnRef.current?.focus();
 
     const onKeyDown = (e: KeyboardEvent) => {
@@ -147,6 +160,11 @@ export default function App() {
         if (focusables.length === 0) return;
         const first = focusables[0];
         const last = focusables[focusables.length - 1];
+        if (!legalDialogRef.current.contains(document.activeElement)) {
+          e.preventDefault();
+          (e.shiftKey ? last : first).focus();
+          return;
+        }
         if (e.shiftKey && document.activeElement === first) {
           e.preventDefault();
           last.focus();
@@ -159,6 +177,7 @@ export default function App() {
     window.addEventListener('keydown', onKeyDown);
     return () => {
       window.removeEventListener('keydown', onKeyDown);
+      document.body.style.overflow = prevOverflow;
       prevFocused?.focus?.();
     };
   }, [legalModal]);
@@ -224,6 +243,8 @@ export default function App() {
 
       setSubmitted('new');
       setEmail('');
+      setAge16Plus(false);
+      setGdprConsent(false);
       void supabase.functions.invoke('waitlist-send-doi', {
         body: { email: normalizedEmail, lang },
       }).catch(() => {});
@@ -352,40 +373,55 @@ export default function App() {
     <div className="min-h-screen bg-canvas text-dark">
       {/* Header */}
       <header className="sticky top-0 z-30 border-b border-border bg-canvas/90 backdrop-blur">
-        {import.meta.env.VITE_GITHUB_PAGES === 'true' && (
-          <div className="bg-dark text-canvas px-6 py-2 text-xs flex flex-wrap items-center justify-center gap-4 border-b border-[#2B4032]">
-            <span className="font-extrabold text-lime uppercase tracking-wide">
-              GitHub Pages Test Hub
-            </span>
-            <a href="/Getit-/" className="font-bold underline hover:text-lime">
-              Landing
-            </a>
-            <a href="/Getit-/app/" className="font-bold underline hover:text-lime">
-              Consumer Web App
-            </a>
-            <a href="/Getit-/partner/" className="font-bold underline hover:text-lime">
-              Partner &amp; B2B Portal
-            </a>
-          </div>
-        )}
+        {import.meta.env.VITE_GITHUB_PAGES === 'true' && (() => {
+          const hubBase = (import.meta.env.BASE_URL || '/Getit-/').replace(/\/+$/, '') + '/';
+          return (
+            <div className="bg-dark text-canvas px-6 py-2 text-xs flex flex-wrap items-center justify-center gap-4 border-b border-[#2B4032]">
+              <span className="font-extrabold text-lime uppercase tracking-wide">
+                GitHub Pages Test Hub
+              </span>
+              <a href={hubBase} className="font-bold underline hover:text-lime">
+                Landing
+              </a>
+              <a href={`${hubBase}app/`} className="font-bold underline hover:text-lime">
+                Consumer Web App
+              </a>
+              <a href={`${hubBase}partner/`} className="font-bold underline hover:text-lime">
+                Partner &amp; B2B Portal
+              </a>
+            </div>
+          );
+        })()}
         {doiStatus && (
           <div
             data-testid="doi-status-banner"
-            className={`px-6 py-2.5 text-center text-xs font-extrabold ${
+            className={`relative px-10 py-2.5 text-center text-xs font-extrabold ${
               doiStatus.confirmed ? 'bg-lime text-dark' : 'bg-dark text-lime'
             }`}
           >
-            {doiStatus.confirmed
-              ? isDe
-                ? `Wartelisten-Platz (§ 7 UWG Double-Opt-In) für ${doiStatus.city ?? 'EU'} erfolgreich bestätigt!`
-                : `Waitlist registration (§ 7 UWG Double Opt-In) confirmed for ${doiStatus.city ?? 'EU'}!`
-              : doiStatus.error
+            <span>
+              {doiStatus.confirmed
                 ? isDe
-                  ? 'Bestätigung aktuell nicht möglich (Netzwerkfehler). Bitte lade die Seite erneut.'
-                  : 'Could not verify waitlist link due to a network error. Please refresh to retry.'
-                : isDe
-                  ? 'Dieser Bestätigungslink ist ungültig oder die E-Mail wurde bereits gelöscht.'
-                  : 'This waitlist confirmation link is invalid or the signup has already been erased.'}
+                  ? `Wartelisten-Platz (§ 7 UWG Double-Opt-In) für ${
+                      CITIES.find((c) => c.value === doiStatus.city)?.de ?? doiStatus.city ?? 'EU'
+                    } erfolgreich bestätigt!`
+                  : `Waitlist registration (§ 7 UWG Double Opt-In) confirmed for ${doiStatus.city ?? 'EU'}!`
+                : doiStatus.error
+                  ? isDe
+                    ? 'Bestätigung aktuell nicht möglich (Netzwerkfehler). Bitte lade die Seite erneut.'
+                    : 'Could not verify waitlist link due to a network error. Please refresh to retry.'
+                  : isDe
+                    ? 'Dieser Bestätigungslink ist ungültig oder die E-Mail wurde bereits gelöscht.'
+                    : 'This waitlist confirmation link is invalid or the signup has already been erased.'}
+            </span>
+            <button
+              type="button"
+              onClick={() => setDoiStatus(null)}
+              aria-label={isDe ? 'Hinweis schließen' : 'Dismiss banner'}
+              className="absolute right-3 top-1/2 -translate-y-1/2 rounded-full p-1 hover:opacity-75"
+            >
+              <X className="h-3.5 w-3.5" />
+            </button>
           </div>
         )}
         <div className="mx-auto flex max-w-6xl items-center justify-between px-6 py-4">
@@ -434,7 +470,7 @@ export default function App() {
             <Sparkles className="h-3.5 w-3.5 text-sage" />
             <span>
               {waitlistCount !== null && waitlistCount > 0
-                ? `${waitlistCount.toLocaleString()} ${
+                ? `${waitlistCount.toLocaleString(isDe ? 'de-DE' : 'en-US')} ${
                     isDe ? 'junge Menschen auf der Warteliste' : 'students & young adults on the waitlist'
                   }`
                 : isDe
@@ -506,14 +542,18 @@ export default function App() {
               <div className="mt-4 space-y-2 text-xs">
                 <div className="flex justify-between">
                   <span>{isDe ? 'Bewegung • 8.200 Schritte' : 'Movement • 8,200 steps'}</span>
-                  <span className="text-lime font-bold">+50 pts ✓</span>
+                  <span className="text-lime font-bold">
+                    {isDe ? '+50 Pkt ✓' : '+50 pts ✓'}
+                  </span>
                 </div>
                 <div className="h-2 rounded-full bg-dark overflow-hidden">
                   <div className="h-full w-[92%] bg-lime rounded-full" />
                 </div>
                 <div className="flex justify-between pt-1">
                   <span>{isDe ? 'Ernährung • Frisches Obst' : 'Nutrition • Fresh produce'}</span>
-                  <span className="text-lime font-bold">+40 pts ✓</span>
+                  <span className="text-lime font-bold">
+                    {isDe ? '+40 Pkt ✓' : '+40 pts ✓'}
+                  </span>
                 </div>
                 <div className="h-2 rounded-full bg-dark overflow-hidden">
                   <div className="h-full w-full bg-lime rounded-full" />
@@ -529,7 +569,7 @@ export default function App() {
                 </p>
               </div>
               <span className="rounded-full bg-dark px-3 py-1.5 text-xs font-extrabold text-lime">
-                120 pts
+                {isDe ? '120 Pkt' : '120 pts'}
               </span>
             </div>
           </div>
@@ -626,7 +666,7 @@ export default function App() {
                           : 'bg-canvas text-dark border-border hover:border-dark'
                       }`}
                     >
-                      {PILLAR_LABELS[lang][pillar].title} (+{PILLAR_POINTS[pillar]} pts)
+                      {PILLAR_LABELS[lang][pillar].title} (+{PILLAR_POINTS[pillar]} {isDe ? 'Pkt' : 'pts'})
                     </button>
                   );
                 })}
@@ -669,7 +709,8 @@ export default function App() {
                 data-testid="calc-monthly-points"
                 className="text-4xl font-black text-lime mt-1"
               >
-                {rewardEstimate.monthlyPoints.toLocaleString(isDe ? 'de-DE' : 'en-US')} pts
+                {rewardEstimate.monthlyPoints.toLocaleString(isDe ? 'de-DE' : 'en-US')}{' '}
+                {isDe ? 'Pkt' : 'pts'}
               </p>
             </div>
             <div className="grid grid-cols-2 gap-3 rounded-2xl bg-[#1D2E23] p-4">
@@ -686,7 +727,9 @@ export default function App() {
                   {isDe ? 'Ersparnis ca.' : 'Illustrative Value'}
                 </p>
                 <p className="text-2xl font-black text-lime">
-                  ~€{rewardEstimate.estimatedMonthlySavingsEur.toFixed(2)}
+                  ~€{isDe
+                    ? rewardEstimate.estimatedMonthlySavingsEur.toFixed(2).replace('.', ',')
+                    : rewardEstimate.estimatedMonthlySavingsEur.toFixed(2)}
                 </p>
               </div>
             </div>

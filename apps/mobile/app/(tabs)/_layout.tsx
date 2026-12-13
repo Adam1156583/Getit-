@@ -8,7 +8,7 @@ import { useLanguage } from '../../src/context/LanguageContext';
 import { COLORS } from '../../src/theme/tokens';
 
 export default function TabsLayout() {
-  const { loading, token, user } = useAuth();
+  const { loading, token, user, passwordRecoveryMode } = useAuth();
   const { t } = useLanguage();
   const insets = useSafeAreaInsets();
 
@@ -20,6 +20,10 @@ export default function TabsLayout() {
         </View>
       </SafeAreaView>
     );
+  }
+
+  if (passwordRecoveryMode) {
+    return <Redirect href="/(auth)/reset-password" />;
   }
 
   if (!user || !token) {

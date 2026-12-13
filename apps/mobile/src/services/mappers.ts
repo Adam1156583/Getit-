@@ -36,6 +36,7 @@ export function mapProfile(row: any): UserProfile {
     longestStreak: Number(row.longest_streak ?? 0),
     streakFreezesRemaining: Number(row.streak_freezes_remaining ?? 0),
     lastCompletedDate: row.last_completed_date ?? null,
+    lastFreezeDate: row.last_freeze_date ?? null,
     pointsBalance: Number(row.points_balance ?? 0),
     clubId: row.club_id ?? null,
     dailyReminderEnabled: Boolean(row.daily_reminder_enabled ?? false),

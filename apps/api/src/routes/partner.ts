@@ -38,21 +38,70 @@ export function createPartnerRouter(db: DbClient): Router {
   const auth = requireAuth(db);
   router.use(auth, requirePartnerRole);
 
-  router.get('/dashboard', (_req: AuthenticatedRequest, res) => {
-    refreshExpiredVouchers(db);
+  function getAuthorizedPartnerIds(userId: string, role?: string): string[] {
+    if (role === 'admin') {
+      return db.query<{ id: string }>('SELECT id FROM partners ORDER BY name ASC').map((p) => p.id);
+    }
+    return db
+      .query<{ partner_id: string }>('SELECT partner_id FROM partner_members WHERE user_id = ?', [userId])
+      .map((m) => m.partner_id);
+  }
 
-    const redemptionsRow = db.get<{ count: number; revenue: number | null }>(
-      `SELECT COUNT(*) AS count, SUM(commission_recorded_eur) AS revenue
-       FROM vouchers WHERE status = 'redeemed'`
+  function hasPartnerAccess(
+    userId: string,
+    role: string | undefined,
+    partnerId: string,
+    requireOwner: boolean
+  ): boolean {
+    if (role === 'admin') return true;
+    const row = db.get<{ member_role: string }>(
+      'SELECT member_role FROM partner_members WHERE partner_id = ? AND user_id = ?',
+      [partnerId, userId]
     );
-    const offersRow = db.get<{ count: number }>(
-      `SELECT COUNT(*) AS count FROM rewards WHERE active = 1`
-    );
-    const challengesRow = db.get<{ count: number }>(
-      `SELECT COUNT(*) AS count FROM sponsored_challenges WHERE active = 1`
-    );
+    if (!row) return false;
+    return requireOwner ? row.member_role === 'owner' : true;
+  }
+
+  router.get('/dashboard', (req: AuthenticatedRequest, res) => {
+    refreshExpiredVouchers(db);
+    const partnerIds = getAuthorizedPartnerIds(req.userId!, req.userRole);
     const donatedRow = db.get<{ total: number | null }>(
       `SELECT SUM(ABS(delta)) AS total FROM points_ledger WHERE type = 'charity_donation'`
+    );
+
+    if (partnerIds.length === 0) {
+      res.json({
+        kpis: {
+          totalRedemptions: 0,
+          commissionRevenueEur: 0,
+          activeOffersCount: 0,
+          sponsoredChallengesCount: 0,
+          donatedPointsTotal: Number(donatedRow?.total ?? 0),
+          b2bSchoolMonthlyEur: 1.0,
+          b2bEmployerMonthlyEur: 2.0,
+        },
+        partners: [],
+        challenges: [],
+        activeSampleVouchers: [],
+      });
+      return;
+    }
+
+    const placeholders = partnerIds.map(() => '?').join(', ');
+    const redemptionsRow = db.get<{ count: number; revenue: number | null }>(
+      `SELECT COUNT(*) AS count, SUM(v.commission_recorded_eur) AS revenue
+       FROM vouchers v
+       JOIN rewards r ON r.id = v.reward_id
+       WHERE v.status = 'redeemed' AND r.partner_id IN (${placeholders})`,
+      partnerIds
+    );
+    const offersRow = db.get<{ count: number }>(
+      `SELECT COUNT(*) AS count FROM rewards WHERE active = 1 AND partner_id IN (${placeholders})`,
+      partnerIds
+    );
+    const challengesRow = db.get<{ count: number }>(
+      `SELECT COUNT(*) AS count FROM sponsored_challenges WHERE active = 1 AND partner_id IN (${placeholders})`,
+      partnerIds
     );
 
     const partners = db.query<{
@@ -60,7 +109,13 @@ export function createPartnerRouter(db: DbClient): Router {
       name: string;
       category: string;
       commission_eur_per_redemption: number;
-    }>(`SELECT id, name, category, commission_eur_per_redemption FROM partners ORDER BY name ASC`);
+    }>(
+      `SELECT id, name, category, commission_eur_per_redemption
+       FROM partners
+       WHERE id IN (${placeholders})
+       ORDER BY name ASC`,
+      partnerIds
+    );
 
     const challengeRows = db.query<{
       id: string;
@@ -77,7 +132,9 @@ export function createPartnerRouter(db: DbClient): Router {
       `SELECT c.*, p.name AS partner_name
        FROM sponsored_challenges c
        JOIN partners p ON p.id = c.partner_id
-       ORDER BY c.active DESC, c.participants_count DESC`
+       WHERE c.partner_id IN (${placeholders})
+       ORDER BY c.active DESC, c.participants_count DESC`,
+      partnerIds
     );
 
     const challenges: SponsoredChallenge[] = challengeRows.map((c) => ({
@@ -104,12 +161,13 @@ export function createPartnerRouter(db: DbClient): Router {
          FROM vouchers v
          JOIN rewards r ON r.id = v.reward_id
          JOIN partners p ON p.id = r.partner_id
-         WHERE v.status = 'active'
+         WHERE v.status = 'active' AND r.partner_id IN (${placeholders})
          ORDER BY v.created_at DESC
-         LIMIT 5`
+         LIMIT 5`,
+        partnerIds
       )
       .map((v) => ({
-        code: v.code,
+        code: `${v.code.slice(0, 10)}****`,
         title: v.title,
         partnerName: v.partner_name,
         expiresAt: v.expires_at,
@@ -136,7 +194,7 @@ export function createPartnerRouter(db: DbClient): Router {
     });
   });
 
-  router.post('/offers', (req, res) => {
+  router.post('/offers', (req: AuthenticatedRequest, res) => {
     const parsed = createOfferSchema.safeParse(req.body);
     if (!parsed.success) {
       res.status(400).json({ error: 'VALIDATION_ERROR', details: parsed.error.flatten() });
@@ -145,6 +203,11 @@ export function createPartnerRouter(db: DbClient): Router {
 
     const { partnerId, title, description, category, pointsCost, discountLabel, expiryHours } =
       parsed.data;
+    if (!hasPartnerAccess(req.userId!, req.userRole, partnerId, true)) {
+      res.status(403).json({ error: 'FORBIDDEN_PARTNER_ACCESS' });
+      return;
+    }
+
     const partner = db.get<{ id: string; name: string }>(
       'SELECT id, name FROM partners WHERE id = ?',
       [partnerId]
@@ -179,7 +242,7 @@ export function createPartnerRouter(db: DbClient): Router {
     });
   });
 
-  router.post('/challenges', (req, res) => {
+  router.post('/challenges', (req: AuthenticatedRequest, res) => {
     const parsed = createChallengeSchema.safeParse(req.body);
     if (!parsed.success) {
       res.status(400).json({ error: 'VALIDATION_ERROR', details: parsed.error.flatten() });
@@ -187,6 +250,11 @@ export function createPartnerRouter(db: DbClient): Router {
     }
 
     const { partnerId, title, pillar, goalDescription, bonusPoints, budgetEur } = parsed.data;
+    if (!hasPartnerAccess(req.userId!, req.userRole, partnerId, true)) {
+      res.status(403).json({ error: 'FORBIDDEN_PARTNER_ACCESS' });
+      return;
+    }
+
     const partner = db.get<{ id: string; name: string }>(
       'SELECT id, name FROM partners WHERE id = ?',
       [partnerId]
@@ -219,11 +287,17 @@ export function createPartnerRouter(db: DbClient): Router {
     });
   });
 
-  router.post('/vouchers/validate', (req, res) => {
+  router.post('/vouchers/validate', (req: AuthenticatedRequest, res) => {
     refreshExpiredVouchers(db);
     const parsed = validateCodeSchema.safeParse(req.body);
     if (!parsed.success) {
       res.status(400).json({ error: 'VALIDATION_ERROR' });
+      return;
+    }
+
+    const authorizedIds = getAuthorizedPartnerIds(req.userId!, req.userRole);
+    if (authorizedIds.length === 0) {
+      res.status(403).json({ error: 'FORBIDDEN_PARTNER_ACCESS' });
       return;
     }
 
@@ -233,8 +307,8 @@ export function createPartnerRouter(db: DbClient): Router {
       return;
     }
 
-    const row = db.get<DbVoucherJoinedRow>(
-      `SELECT v.*, r.title AS reward_title, r.discount_label, r.category, p.name AS partner_name
+    const row = db.get<DbVoucherJoinedRow & { partner_id: string }>(
+      `SELECT v.*, r.title AS reward_title, r.discount_label, r.category, r.partner_id, p.name AS partner_name
        FROM vouchers v
        JOIN rewards r ON r.id = v.reward_id
        JOIN partners p ON p.id = r.partner_id
@@ -247,6 +321,11 @@ export function createPartnerRouter(db: DbClient): Router {
       return;
     }
 
+    if (!hasPartnerAccess(req.userId!, req.userRole, row.partner_id, false)) {
+      res.status(403).json({ error: 'FORBIDDEN_PARTNER_ACCESS' });
+      return;
+    }
+
     const voucher = { ...serializeVoucher(row), userId: null };
     const valid = voucher.status === 'active';
     res.json({
@@ -256,16 +335,22 @@ export function createPartnerRouter(db: DbClient): Router {
     });
   });
 
-  router.post('/vouchers/:code/redeem', (req, res) => {
+  router.post('/vouchers/:code/redeem', (req: AuthenticatedRequest, res) => {
     refreshExpiredVouchers(db);
+    const authorizedIds = getAuthorizedPartnerIds(req.userId!, req.userRole);
+    if (authorizedIds.length === 0) {
+      res.status(403).json({ error: 'FORBIDDEN_PARTNER_ACCESS' });
+      return;
+    }
+
     const code = extractVoucherCode(String(req.params.code));
     if (!code) {
       res.status(400).json({ error: 'VALIDATION_ERROR', message: 'Voucher code is required.' });
       return;
     }
 
-    const row = db.get<DbVoucherJoinedRow & { commission_eur_per_redemption: number }>(
-      `SELECT v.*, r.title AS reward_title, r.discount_label, r.category, p.name AS partner_name,
+    const row = db.get<DbVoucherJoinedRow & { partner_id: string; commission_eur_per_redemption: number }>(
+      `SELECT v.*, r.title AS reward_title, r.discount_label, r.category, r.partner_id, p.name AS partner_name,
               p.commission_eur_per_redemption
        FROM vouchers v
        JOIN rewards r ON r.id = v.reward_id
@@ -276,6 +361,11 @@ export function createPartnerRouter(db: DbClient): Router {
 
     if (!row) {
       res.status(404).json({ error: 'VOUCHER_NOT_FOUND' });
+      return;
+    }
+
+    if (!hasPartnerAccess(req.userId!, req.userRole, row.partner_id, false)) {
+      res.status(403).json({ error: 'FORBIDDEN_PARTNER_ACCESS' });
       return;
     }
 

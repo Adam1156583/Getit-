@@ -1,8 +1,9 @@
 import React, { useState } from 'react';
-import { Pressable, ScrollView, Text, TextInput, View } from 'react-native';
+import { ActivityIndicator, Pressable, ScrollView, Text, TextInput, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { useRouter } from 'expo-router';
+import { Redirect, useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
+import { getErrorMessage } from '@getit/shared';
 import { BrandLogo } from '../../src/components/BrandLogo';
 import { Button } from '../../src/components/Button';
 import { Card } from '../../src/components/Card';
@@ -12,7 +13,7 @@ import { COLORS } from '../../src/theme/tokens';
 
 export default function ForgotPasswordScreen() {
   const router = useRouter();
-  const { requestPasswordReset } = useAuth();
+  const { requestPasswordReset, loading, user, token, passwordRecoveryMode } = useAuth();
   const { lang, t } = useLanguage();
 
   const [email, setEmail] = useState('');
@@ -34,11 +35,34 @@ export default function ForgotPasswordScreen() {
       await requestPasswordReset(email.trim());
       setMsg(t('resetLinkSent'));
     } catch (e: unknown) {
-      setError(e instanceof Error ? e.message : 'Unable to send reset link');
+      setError(
+        getErrorMessage(
+          e,
+          lang === 'de' ? 'Reset-Link konnte nicht gesendet werden.' : 'Unable to send reset link'
+        )
+      );
     } finally {
       setBusy(false);
     }
   };
+
+  if (loading) {
+    return (
+      <SafeAreaView style={{ flex: 1, backgroundColor: COLORS.canvas }}>
+        <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center' }}>
+          <ActivityIndicator size="large" color={COLORS.lime} />
+        </View>
+      </SafeAreaView>
+    );
+  }
+
+  if (passwordRecoveryMode) {
+    return <Redirect href="/(auth)/reset-password" />;
+  }
+
+  if (user && token) {
+    return <Redirect href={user.onboardingCompleted ? '/(tabs)' : '/(auth)/onboarding'} />;
+  }
 
   return (
     <SafeAreaView style={{ flex: 1, backgroundColor: COLORS.canvas }}>

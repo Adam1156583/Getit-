@@ -24,6 +24,17 @@ async function constantTimeEqual(a: string, b: string): Promise<boolean> {
 
 const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
+function extractUuid(primary: unknown, aliases?: unknown): string | null {
+  const candidates: string[] = [];
+  if (typeof primary === 'string') candidates.push(primary.trim());
+  if (Array.isArray(aliases)) {
+    for (const item of aliases) {
+      if (typeof item === 'string') candidates.push(item.trim());
+    }
+  }
+  return candidates.find((c) => UUID_REGEX.test(c)) ?? null;
+}
+
 Deno.serve(async (req: Request) => {
   if (req.method === 'OPTIONS') {
     return new Response('ok', { headers: corsHeaders });
@@ -60,6 +71,9 @@ Deno.serve(async (req: Request) => {
         id?: string;
         type?: string;
         app_user_id?: string;
+        aliases?: string[];
+        transferred_from?: string[];
+        transferred_to?: string[];
         product_id?: string;
         new_product_id?: string;
         event_timestamp_ms?: number;
@@ -74,132 +88,150 @@ Deno.serve(async (req: Request) => {
       });
     }
 
-    const eventType = String(body?.event?.type ?? '').toUpperCase();
-    const appUserId = String(body?.event?.app_user_id ?? '').trim();
-    const effectiveProductId = String(
-      (eventType === 'PRODUCT_CHANGE' ? body?.event?.new_product_id : null) ??
-        body?.event?.product_id ??
-        ''
-    ).toLowerCase();
-    const eventId = typeof body?.event?.id === 'string' && body.event.id.trim() ? body.event.id.trim() : null;
-    const eventTimestampMs =
-      typeof body?.event?.event_timestamp_ms === 'number' && Number.isFinite(body.event.event_timestamp_ms)
-        ? Math.trunc(body.event.event_timestamp_ms)
-        : null;
-
-    if (!eventType || !UUID_REGEX.test(appUserId)) {
-      return new Response(JSON.stringify({ error: 'Invalid event payload or app_user_id' }), {
+    const eventType = String(body?.event?.type ?? '').trim().toUpperCase();
+    if (!eventType) {
+      return new Response(JSON.stringify({ error: 'Invalid event payload: missing event.type' }), {
         status: 400,
         headers: { ...corsHeaders, 'Content-Type': 'application/json' },
       });
     }
 
-    const grantEvents = new Set(['INITIAL_PURCHASE', 'RENEWAL', 'UNCANCELLATION', 'PRODUCT_CHANGE']);
-    const expireEvents = new Set(['EXPIRATION']);
+    if (eventType === 'TEST') {
+      return new Response(
+        JSON.stringify({ processed: false, eventType, reason: 'ignored_test_event' }),
+        { status: 200, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
+      );
+    }
 
-    if (!grantEvents.has(eventType) && !expireEvents.has(eventType)) {
+    const effectiveProductId = String(
+      (eventType === 'PRODUCT_CHANGE' ? body?.event?.new_product_id : null) ??
+        body?.event?.product_id ??
+        ''
+    )
+      .trim()
+      .toLowerCase();
+    const eventId =
+      typeof body?.event?.id === 'string' && body.event.id.trim() ? body.event.id.trim() : null;
+    const eventTimestampMs =
+      typeof body?.event?.event_timestamp_ms === 'number' && Number.isFinite(body.event.event_timestamp_ms)
+        ? Math.trunc(body.event.event_timestamp_ms)
+        : null;
+
+    const grantEvents = new Set(['INITIAL_PURCHASE', 'RENEWAL', 'UNCANCELLATION', 'PRODUCT_CHANGE']);
+    const expireEvents = new Set(['EXPIRATION', 'SUBSCRIPTION_PAUSED']);
+
+    if (eventType !== 'TRANSFER' && !grantEvents.has(eventType) && !expireEvents.has(eventType)) {
       return new Response(
         JSON.stringify({ processed: true, eventType, action: 'ignored_informational' }),
         { status: 200, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
       );
     }
 
+    const resolvedGrantTier: 'premium_monthly' | 'premium_yearly' =
+      effectiveProductId.includes('year') || effectiveProductId.includes('annual')
+        ? 'premium_yearly'
+        : 'premium_monthly';
+
     const adminClient = createClient(supabaseUrl, serviceRoleKey);
 
-    const { data: profile, error: fetchErr } = await adminClient
-      .from('profiles')
-      .select('id, tier, streak_freezes_remaining, last_subscription_event_at_ms')
-      .eq('id', appUserId)
-      .maybeSingle();
+    if (eventType === 'TRANSFER') {
+      const fromIds = Array.isArray(body?.event?.transferred_from)
+        ? body.event.transferred_from.map((id) => String(id ?? '').trim()).filter((id) => UUID_REGEX.test(id))
+        : [];
+      const toIds = Array.isArray(body?.event?.transferred_to)
+        ? body.event.transferred_to.map((id) => String(id ?? '').trim()).filter((id) => UUID_REGEX.test(id))
+        : [];
 
-    if (fetchErr) {
-      return new Response(JSON.stringify({ error: fetchErr.message }), {
-        status: 500,
-        headers: { ...corsHeaders, 'Content-Type': 'application/json' },
-      });
-    }
-
-    if (!profile) {
-      return new Response(
-        JSON.stringify({ processed: false, reason: 'profile_not_found' }),
-        { status: 200, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
-      );
-    }
-
-    if (eventId) {
-      const { error: idempErr } = await adminClient.from('revenuecat_webhook_events').insert({
-        event_id: eventId,
-        app_user_id: appUserId,
-        event_type: eventType,
-        event_timestamp_ms: eventTimestampMs,
-      });
-      if (idempErr) {
-        if (idempErr.code === '23505') {
-          return new Response(
-            JSON.stringify({ processed: false, reason: 'duplicate_event' }),
-            { status: 200, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
-          );
-        }
-        return new Response(JSON.stringify({ error: idempErr.message }), {
-          status: 500,
-          headers: { ...corsHeaders, 'Content-Type': 'application/json' },
-        });
+      if (fromIds.length === 0 && toIds.length === 0) {
+        return new Response(
+          JSON.stringify({ processed: false, eventType, reason: 'ignored_non_uuid_user' }),
+          { status: 200, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
+        );
       }
+
+      const results: unknown[] = [];
+      for (const uid of fromIds) {
+        const eid = `${eventId ?? `TRANSFER:${eventTimestampMs ?? 0}`}:from:${uid}`;
+        const { data, error } = await adminClient.rpc('service_process_revenuecat_webhook', {
+          p_event_id: eid,
+          p_event_type: eventType,
+          p_app_user_id: uid,
+          p_new_tier: 'free',
+          p_event_timestamp_ms: eventTimestampMs,
+          p_product_id: effectiveProductId || null,
+        });
+        if (error) {
+          return new Response(JSON.stringify({ error: error.message }), {
+            status: 500,
+            headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+          });
+        }
+        results.push(data);
+      }
+      for (const uid of toIds) {
+        const eid = `${eventId ?? `TRANSFER:${eventTimestampMs ?? 0}`}:to:${uid}`;
+        const { data, error } = await adminClient.rpc('service_process_revenuecat_webhook', {
+          p_event_id: eid,
+          p_event_type: eventType,
+          p_app_user_id: uid,
+          p_new_tier: resolvedGrantTier,
+          p_event_timestamp_ms: eventTimestampMs,
+          p_product_id: effectiveProductId || null,
+        });
+        if (error) {
+          return new Response(JSON.stringify({ error: error.message }), {
+            status: 500,
+            headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+          });
+        }
+        results.push(data);
+      }
+
+      return new Response(JSON.stringify({ processed: true, eventType, results }), {
+        status: 200,
+        headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+      });
     }
 
-    const prevTs = Number(profile.last_subscription_event_at_ms ?? 0);
-    if (eventTimestampMs !== null && prevTs > 0 && eventTimestampMs < prevTs) {
+    const appUserId = extractUuid(body?.event?.app_user_id, body?.event?.aliases);
+    if (!appUserId) {
       return new Response(
-        JSON.stringify({ processed: false, reason: 'stale_event' }),
+        JSON.stringify({ processed: false, eventType, reason: 'ignored_non_uuid_user' }),
         { status: 200, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
       );
     }
 
-    let nextTier: 'free' | 'premium_monthly' | 'premium_yearly';
-    let nextAdFree: boolean;
-    let nextFreezes: number;
+    const nextTier = expireEvents.has(eventType) ? 'free' : resolvedGrantTier;
+    const effectiveEventId =
+      eventId ?? `${eventType}:${appUserId}:${eventTimestampMs ?? 0}:${effectiveProductId || 'default'}`;
 
-    if (expireEvents.has(eventType)) {
-      nextTier = 'free';
-      nextAdFree = false;
-      nextFreezes = Math.min(Number(profile.streak_freezes_remaining ?? 1), 1);
-    } else {
-      nextTier =
-        effectiveProductId.includes('year') || effectiveProductId.includes('annual')
-          ? 'premium_yearly'
-          : 'premium_monthly';
-      nextAdFree = true;
-      nextFreezes =
-        profile.tier === 'free' || eventType === 'INITIAL_PURCHASE' || eventType === 'RENEWAL'
-          ? Math.max(Number(profile.streak_freezes_remaining ?? 0), 3)
-          : Number(profile.streak_freezes_remaining ?? 3);
-    }
+    const { data, error } = await adminClient.rpc('service_process_revenuecat_webhook', {
+      p_event_id: effectiveEventId,
+      p_event_type: eventType,
+      p_app_user_id: appUserId,
+      p_new_tier: nextTier,
+      p_event_timestamp_ms: eventTimestampMs,
+      p_product_id: effectiveProductId || null,
+    });
 
-    const { error: updateErr } = await adminClient
-      .from('profiles')
-      .update({
-        tier: nextTier,
-        ad_free: nextAdFree,
-        streak_freezes_remaining: nextFreezes,
-        last_subscription_event_at_ms: Math.max(prevTs, eventTimestampMs ?? 0),
-      })
-      .eq('id', appUserId);
-
-    if (updateErr) {
-      return new Response(JSON.stringify({ error: updateErr.message }), {
+    if (error) {
+      return new Response(JSON.stringify({ error: error.message }), {
         status: 500,
         headers: { ...corsHeaders, 'Content-Type': 'application/json' },
       });
     }
 
-    return new Response(
-      JSON.stringify({ processed: true, eventType, tier: nextTier, adFree: nextAdFree }),
-      { status: 200, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
-    );
+    return new Response(JSON.stringify(data), {
+      status: 200,
+      headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+    });
   } catch (err) {
     return new Response(
       JSON.stringify({ error: err instanceof Error ? err.message : 'Internal error' }),
-      { status: 500, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
+      {
+        status: 500,
+        headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+      }
     );
   }
 });

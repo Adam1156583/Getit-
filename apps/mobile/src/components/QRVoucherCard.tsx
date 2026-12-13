@@ -34,6 +34,10 @@ export function QRVoucherCard({ voucher }: QRVoucherCardProps) {
     };
   }, []);
 
+  useEffect(() => {
+    setNowMs(Date.now());
+  }, [voucher.id, voucher.expiresAt, voucher.status]);
+
   const expMs = new Date(voucher.expiresAt).getTime();
   const effectiveStatus =
     voucher.status === 'active' && (Number.isNaN(expMs) || expMs <= nowMs)
@@ -151,10 +155,14 @@ export function QRVoucherCard({ voucher }: QRVoucherCardProps) {
         </View>
       ) : (
         <Text style={{ fontSize: 13, fontWeight: '700', color: COLORS.sage }}>
-          {effectiveStatus === 'redeemed' && voucher.redeemedAt
-            ? lang === 'de'
-              ? `Eingelöst am ${new Date(voucher.redeemedAt).toLocaleString()}`
-              : `Redeemed on ${new Date(voucher.redeemedAt).toLocaleString()}`
+          {effectiveStatus === 'redeemed'
+            ? voucher.redeemedAt
+              ? lang === 'de'
+                ? `Eingelöst am ${new Date(voucher.redeemedAt).toLocaleString('de-DE')}`
+                : `Redeemed on ${new Date(voucher.redeemedAt).toLocaleString('en-GB')}`
+              : lang === 'de'
+                ? 'Eingelöst'
+                : 'Redeemed'
             : lang === 'de'
               ? 'Abgelaufen'
               : 'Expired'}

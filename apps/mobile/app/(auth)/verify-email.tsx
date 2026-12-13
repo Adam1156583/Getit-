@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
-import { ScrollView, Text, View } from 'react-native';
+import { ActivityIndicator, ScrollView, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { useLocalSearchParams, useRouter } from 'expo-router';
+import { Redirect, useLocalSearchParams, useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { getErrorMessage } from '@getit/shared';
 import { BrandLogo } from '../../src/components/BrandLogo';
@@ -15,7 +15,7 @@ export default function VerifyEmailScreen() {
   const { email: rawEmail } = useLocalSearchParams<{ email?: string | string[] }>();
   const email = (Array.isArray(rawEmail) ? rawEmail[0] : rawEmail)?.trim();
   const router = useRouter();
-  const { resendVerification } = useAuth();
+  const { resendVerification, loading, user, token, passwordRecoveryMode } = useAuth();
   const { lang, t } = useLanguage();
   const isDe = lang === 'de';
 
@@ -31,6 +31,24 @@ export default function VerifyEmailScreen() {
     }, 1000);
     return () => clearInterval(timer);
   }, [cooldownSec]);
+
+  if (loading) {
+    return (
+      <SafeAreaView style={{ flex: 1, backgroundColor: COLORS.canvas }}>
+        <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center' }}>
+          <ActivityIndicator size="large" color={COLORS.lime} />
+        </View>
+      </SafeAreaView>
+    );
+  }
+
+  if (passwordRecoveryMode) {
+    return <Redirect href="/(auth)/reset-password" />;
+  }
+
+  if (user && token) {
+    return <Redirect href={user.onboardingCompleted ? '/(tabs)' : '/(auth)/onboarding'} />;
+  }
 
   const handleResend = async () => {
     if (!email || busy || cooldownSec > 0) return;

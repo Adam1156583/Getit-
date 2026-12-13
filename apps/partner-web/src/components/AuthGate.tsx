@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { LEGAL_POLICY_VERSION, getErrorMessage, isAtLeast16 } from '@getit/shared';
 import { ShieldCheck, Store } from 'lucide-react';
 import { supabase } from '../lib/supabase';
@@ -7,9 +7,10 @@ import { LegalModal, PartnerLegalTab } from './LegalModal';
 interface AuthGateProps {
   lang: 'en' | 'de';
   onToggleLang: () => void;
+  initialError?: string | null;
 }
 
-export function AuthGate({ lang, onToggleLang }: AuthGateProps) {
+export function AuthGate({ lang, onToggleLang, initialError }: AuthGateProps) {
   const [mode, setMode] = useState<'login' | 'register' | 'forgot'>('login');
   const [displayName, setDisplayName] = useState('');
   const [email, setEmail] = useState('');
@@ -19,8 +20,14 @@ export function AuthGate({ lang, onToggleLang }: AuthGateProps) {
   const [termsAccepted, setTermsAccepted] = useState(false);
   const [legalTab, setLegalTab] = useState<PartnerLegalTab>(null);
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(initialError ?? null);
   const [info, setInfo] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (initialError) {
+      setError(initialError);
+    }
+  }, [initialError]);
 
   const switchMode = (next: 'login' | 'register' | 'forgot') => {
     setError(null);
@@ -38,10 +45,12 @@ export function AuthGate({ lang, onToggleLang }: AuthGateProps) {
 
     try {
       if (mode === 'forgot') {
+        const recoveryUrl = new URL(import.meta.env.BASE_URL || '/', window.location.origin);
+        recoveryUrl.searchParams.set('type', 'recovery');
         const { error: err } = await supabase.auth.resetPasswordForEmail(
           email.trim().toLowerCase(),
           {
-            redirectTo: redirectUrl,
+            redirectTo: recoveryUrl.toString(),
           }
         );
         if (err) throw err;

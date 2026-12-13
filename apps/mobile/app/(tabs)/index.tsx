@@ -43,6 +43,7 @@ export default function HomeScreen() {
   const toastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const mountedRef = useRef(true);
   const reqSeqRef = useRef(0);
+  const bgSeqRef = useRef(0);
   const activeUserIdRef = useRef<string | null>(user?.id ?? null);
   activeUserIdRef.current = user?.id ?? null;
 
@@ -56,6 +57,7 @@ export default function HomeScreen() {
 
   useEffect(() => {
     reqSeqRef.current++;
+    bgSeqRef.current++;
     setLogs([]);
     setChallenges([]);
     setWeeklySummary(null);
@@ -144,8 +146,29 @@ export default function HomeScreen() {
     }
   };
 
+  const refreshBackgroundMeta = (reqUid: string) => {
+    const bgSeq = ++bgSeqRef.current;
+    api
+      .getActiveChallenges()
+      .then((c) => {
+        if (mountedRef.current && bgSeq === bgSeqRef.current && activeUserIdRef.current === reqUid) {
+          setChallenges(c.challenges);
+        }
+      })
+      .catch(() => {});
+    api
+      .getWeeklySummary()
+      .then((s) => {
+        if (mountedRef.current && bgSeq === bgSeqRef.current && activeUserIdRef.current === reqUid) {
+          setWeeklySummary(s);
+        }
+      })
+      .catch(() => {});
+  };
+
   const handleAddSteps = async () => {
-    if (busy) return;
+    if (busy || !user?.id) return;
+    const reqUid = user.id;
     setBusy(true);
     setErrorMsg(null);
     try {
@@ -155,14 +178,13 @@ export default function HomeScreen() {
         mode: 'increment',
         source: 'manual',
       });
-      if (!mountedRef.current) return;
+      if (!mountedRef.current || activeUserIdRef.current !== reqUid) return;
       setLogs((prev) => prev.map((l) => (l.pillar === 'movement' ? res.log : l)));
       setUser(res.user);
       showRewardToast(res.pointsEarned);
-      api.getActiveChallenges().then((c) => { if (mountedRef.current) setChallenges(c.challenges); }).catch(() => {});
-      api.getWeeklySummary().then((s) => { if (mountedRef.current) setWeeklySummary(s); }).catch(() => {});
+      refreshBackgroundMeta(reqUid);
     } catch (err: unknown) {
-      if (mountedRef.current) {
+      if (mountedRef.current && activeUserIdRef.current === reqUid) {
         setErrorMsg(getErrorMessage(err, isDe ? 'Schritte konnten nicht gespeichert werden.' : 'Unable to update steps'));
       }
     } finally {
@@ -171,15 +193,17 @@ export default function HomeScreen() {
   };
 
   const handleSyncProvider = async (pillar: 'movement' | 'sleep' | 'screen_time', platform: 'apple' | 'google') => {
-    if (busy) return;
+    if (busy || !user?.id) return;
+    const reqUid = user.id;
     setBusy(true);
     setErrorMsg(null);
     try {
       const provider = new MockHealthProvider(platform);
       const snap = await provider.readDailySnapshot();
+      const existingSteps = logs.find((l) => l.pillar === 'movement')?.currentValue ?? 0;
       const value =
         pillar === 'movement'
-          ? snap.steps
+          ? Math.max(existingSteps, snap.steps)
           : pillar === 'sleep'
             ? snap.sleepHours
             : snap.screenTimeMinutes;
@@ -189,14 +213,13 @@ export default function HomeScreen() {
         mode: 'set',
         source: snap.source,
       });
-      if (!mountedRef.current) return;
+      if (!mountedRef.current || activeUserIdRef.current !== reqUid) return;
       setLogs((prev) => prev.map((l) => (l.pillar === pillar ? res.log : l)));
       setUser(res.user);
       showRewardToast(res.pointsEarned);
-      api.getActiveChallenges().then((c) => { if (mountedRef.current) setChallenges(c.challenges); }).catch(() => {});
-      api.getWeeklySummary().then((s) => { if (mountedRef.current) setWeeklySummary(s); }).catch(() => {});
+      refreshBackgroundMeta(reqUid);
     } catch (err: unknown) {
-      if (mountedRef.current) {
+      if (mountedRef.current && activeUserIdRef.current === reqUid) {
         setErrorMsg(getErrorMessage(err, isDe ? 'Gesundheitsdaten konnten nicht synchronisiert werden.' : 'Unable to sync health data'));
       }
     } finally {
@@ -205,7 +228,8 @@ export default function HomeScreen() {
   };
 
   const handleToggleNutritionItem = async (itemId: string) => {
-    if (busy) return;
+    if (busy || !user?.id) return;
+    const reqUid = user.id;
     const nutLog = logs.find((l) => l.pillar === 'nutrition');
     const existing = nutLog?.checkedItems ?? [];
     const next = existing.includes(itemId)
@@ -218,14 +242,13 @@ export default function HomeScreen() {
         pillar: 'nutrition',
         checkedItems: next,
       });
-      if (!mountedRef.current) return;
+      if (!mountedRef.current || activeUserIdRef.current !== reqUid) return;
       setLogs((prev) => prev.map((l) => (l.pillar === 'nutrition' ? res.log : l)));
       setUser(res.user);
       showRewardToast(res.pointsEarned);
-      api.getActiveChallenges().then((c) => { if (mountedRef.current) setChallenges(c.challenges); }).catch(() => {});
-      api.getWeeklySummary().then((s) => { if (mountedRef.current) setWeeklySummary(s); }).catch(() => {});
+      refreshBackgroundMeta(reqUid);
     } catch (err: unknown) {
-      if (mountedRef.current) {
+      if (mountedRef.current && activeUserIdRef.current === reqUid) {
         setErrorMsg(getErrorMessage(err, isDe ? 'Ernährungs-Check-in fehlgeschlagen.' : 'Unable to save nutrition check-in'));
       }
     } finally {
@@ -234,19 +257,19 @@ export default function HomeScreen() {
   };
 
   const handleDirectCheckin = async (pillar: 'sleep' | 'screen_time', value: number) => {
-    if (busy) return;
+    if (busy || !user?.id) return;
+    const reqUid = user.id;
     setBusy(true);
     setErrorMsg(null);
     try {
       const res = await api.checkinHabit({ pillar, value });
-      if (!mountedRef.current) return;
+      if (!mountedRef.current || activeUserIdRef.current !== reqUid) return;
       setLogs((prev) => prev.map((l) => (l.pillar === pillar ? res.log : l)));
       setUser(res.user);
       showRewardToast(res.pointsEarned);
-      api.getActiveChallenges().then((c) => { if (mountedRef.current) setChallenges(c.challenges); }).catch(() => {});
-      api.getWeeklySummary().then((s) => { if (mountedRef.current) setWeeklySummary(s); }).catch(() => {});
+      refreshBackgroundMeta(reqUid);
     } catch (err: unknown) {
-      if (mountedRef.current) {
+      if (mountedRef.current && activeUserIdRef.current === reqUid) {
         setErrorMsg(getErrorMessage(err, isDe ? 'Check-in konnte nicht gespeichert werden.' : 'Unable to save habit check-in'));
       }
     } finally {
@@ -255,15 +278,18 @@ export default function HomeScreen() {
   };
 
   const handleJoinChallenge = async (challengeId: string) => {
-    if (busy) return;
+    if (busy || !user?.id) return;
+    const reqUid = user.id;
     setBusy(true);
     setErrorMsg(null);
     try {
       await api.joinSponsoredChallenge(challengeId);
       const chalRes = await api.getActiveChallenges();
-      if (mountedRef.current) setChallenges(chalRes.challenges);
+      if (mountedRef.current && activeUserIdRef.current === reqUid) {
+        setChallenges(chalRes.challenges);
+      }
     } catch (err: unknown) {
-      if (mountedRef.current) {
+      if (mountedRef.current && activeUserIdRef.current === reqUid) {
         setErrorMsg(getErrorMessage(err, isDe ? 'Beitritt zur Challenge fehlgeschlagen.' : 'Unable to join challenge'));
       }
     } finally {
@@ -272,18 +298,21 @@ export default function HomeScreen() {
   };
 
   const handleClaimChallenge = async (challengeId: string) => {
-    if (busy) return;
+    if (busy || !user?.id) return;
+    const reqUid = user.id;
     setBusy(true);
     setErrorMsg(null);
     try {
       const res = await api.claimSponsoredChallenge(challengeId);
-      if (!mountedRef.current) return;
+      if (!mountedRef.current || activeUserIdRef.current !== reqUid) return;
       setUser(res.user);
       showRewardToast(res.bonusAwarded);
       const chalRes = await api.getActiveChallenges();
-      if (mountedRef.current) setChallenges(chalRes.challenges);
+      if (mountedRef.current && activeUserIdRef.current === reqUid) {
+        setChallenges(chalRes.challenges);
+      }
     } catch (err: unknown) {
-      if (mountedRef.current) {
+      if (mountedRef.current && activeUserIdRef.current === reqUid) {
         setErrorMsg(getErrorMessage(err, isDe ? 'Challenge-Bonus konnte nicht beansprucht werden.' : 'Unable to claim challenge bonus'));
       }
     } finally {
@@ -312,7 +341,7 @@ export default function HomeScreen() {
           <View>
             <BrandLogo size="md" />
             <Text style={{ fontSize: 12, color: COLORS.textSecondary, fontWeight: '600' }}>
-              {greeting}, {user.displayName} • EU-GDPR ({user.euRegion})
+              {greeting}, {user.displayName} • {isDe ? 'EU-DSGVO' : 'EU-GDPR'} ({user.euRegion})
             </Text>
           </View>
           <Pressable
@@ -333,7 +362,7 @@ export default function HomeScreen() {
                 {t('pointsBalance')}
               </Text>
               <Text style={{ color: COLORS.lime, fontSize: 38, fontWeight: '900', letterSpacing: -1 }}>
-                {user.pointsBalance.toLocaleString(isDe ? 'de-DE' : 'en-US')} pts
+                {user.pointsBalance.toLocaleString(isDe ? 'de-DE' : 'en-US')} {isDe ? 'Pkt' : 'pts'}
               </Text>
             </View>
             <Pressable
@@ -517,6 +546,7 @@ export default function HomeScreen() {
             </Text>
             {challenges.map((chal) => {
               const pillarTitle = PILLAR_LABELS[lang][chal.pillar].title;
+              const pillarActive = user.selectedPillars.includes(chal.pillar);
               return (
                 <Card key={chal.id} style={{ gap: 10 }}>
                   <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 6 }}>
@@ -544,6 +574,16 @@ export default function HomeScreen() {
                       onPress={() => handleJoinChallenge(chal.id)}
                       disabled={busy}
                       variant="dark"
+                    />
+                  ) : !chal.eligibleToClaim && !pillarActive ? (
+                    <Button
+                      title={
+                        isDe
+                          ? `Bereich „${pillarTitle}“ im Profil aktivieren`
+                          : `Activate ${pillarTitle} in Profile`
+                      }
+                      onPress={() => router.push('/(tabs)/profile')}
+                      variant="outline"
                     />
                   ) : (
                     <Button

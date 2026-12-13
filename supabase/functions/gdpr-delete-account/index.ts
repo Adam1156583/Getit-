@@ -58,16 +58,32 @@ Deno.serve(async (req: Request) => {
       });
     }
 
-    // Fallback cleanup if no profile trigger ran or orphan waitlist row existed
+    // Fallback cleanup if no profile trigger ran or orphan rows existed
     if (authData.user.email) {
       const normalizedEmail = authData.user.email.trim().toLowerCase();
       const { error: waitlistErr } = await adminClient
         .from('waitlist_signups')
         .delete()
-        .ilike('email', normalizedEmail);
+        .eq('email', normalizedEmail);
       if (waitlistErr) {
         console.error('[gdpr-delete-account] waitlist cleanup warning:', waitlistErr.message);
       }
+
+      const { error: b2bErr } = await adminClient
+        .from('b2b_inquiries')
+        .delete()
+        .eq('contact_email', normalizedEmail);
+      if (b2bErr) {
+        console.error('[gdpr-delete-account] b2b_inquiries cleanup warning:', b2bErr.message);
+      }
+    }
+
+    const { error: rcErr } = await adminClient
+      .from('revenuecat_webhook_events')
+      .update({ app_user_id: null })
+      .eq('app_user_id', authData.user.id);
+    if (rcErr) {
+      console.error('[gdpr-delete-account] revenuecat_webhook_events cleanup warning:', rcErr.message);
     }
 
     return new Response(

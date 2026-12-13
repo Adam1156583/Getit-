@@ -27,6 +27,7 @@ interface AuthContextValue {
   requestPasswordReset: (email: string) => Promise<void>;
   updatePassword: (newPassword: string) => Promise<void>;
   passwordRecoveryMode: boolean;
+  clearPasswordRecoveryMode: () => void;
   completeOnboarding: (
     selectedPillars: HabitPillar[],
     pillarTargets?: Partial<PillarTargets>
@@ -38,7 +39,7 @@ interface AuthContextValue {
 const AuthContext = createContext<AuthContextValue | undefined>(undefined);
 
 function getWebRedirectUrl(): string {
-  if (typeof window !== 'undefined' && window.location?.origin) {
+  if (Platform.OS === 'web' && typeof window !== 'undefined' && window.location?.origin) {
     const base = (process.env.EXPO_PUBLIC_BASE_URL ?? '').replace(/\/+$/, '');
     return `${window.location.origin}${base}`;
   }
@@ -130,16 +131,16 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
       try {
         if (accessToken && refreshToken) {
-          await supabase.auth.setSession({
+          const { data, error } = await supabase.auth.setSession({
             access_token: accessToken,
             refresh_token: refreshToken,
           });
-          if (isRecovery && mountedRef.current) {
+          if (!error && data.session && isRecovery && mountedRef.current) {
             setPasswordRecoveryMode(true);
           }
         } else if (code) {
-          await supabase.auth.exchangeCodeForSession(code);
-          if (isRecovery && mountedRef.current) {
+          const { data, error } = await supabase.auth.exchangeCodeForSession(code);
+          if (!error && data.session && isRecovery && mountedRef.current) {
             setPasswordRecoveryMode(true);
           }
         }
@@ -157,8 +158,12 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         const { data } = await supabase.auth.getSession();
         if (!active) return;
         const session = data.session;
-        if (session && initialRecoveryIntentRef.current && mountedRef.current) {
-          setPasswordRecoveryMode(true);
+        if (mountedRef.current) {
+          if (session && initialRecoveryIntentRef.current) {
+            setPasswordRecoveryMode(true);
+          } else if (!session) {
+            setPasswordRecoveryMode(false);
+          }
         }
         await loadSessionProfile(session?.access_token ?? null, session?.user?.id ?? null);
       } finally {
@@ -169,6 +174,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     init();
 
     const { data: sub } = supabase.auth.onAuthStateChange((event, session) => {
+      if (event === 'INITIAL_SESSION') {
+        return;
+      }
       if (event === 'PASSWORD_RECOVERY' && mountedRef.current) {
         setPasswordRecoveryMode(true);
       }
@@ -182,7 +190,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         return;
       }
       loadSessionProfile(session?.access_token ?? null, session?.user?.id ?? null, {
-        preserveOnError: event === 'TOKEN_REFRESHED',
+        preserveOnError: event === 'TOKEN_REFRESHED' || event === 'USER_UPDATED',
       });
     });
 
@@ -202,7 +210,6 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   const login = async (email: string, password: string): Promise<UserProfile> => {
-    const seq = ++loadSeqRef.current;
     const { data, error } = await supabase.auth.signInWithPassword({
       email: email.trim().toLowerCase(),
       password,
@@ -210,6 +217,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     if (error || !data.user || !data.session) {
       throw new Error(error?.message ?? 'Invalid email or password.');
     }
+    const seq = ++loadSeqRef.current;
     const profile = await api.getProfile(data.user.id);
     if (mountedRef.current && seq === loadSeqRef.current) {
       setToken(data.session.access_token);
@@ -229,7 +237,6 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     consentVersion?: string;
     healthPermissions: HealthPermissions;
   }): Promise<{ needsEmailConfirmation: boolean; user: UserProfile | null }> => {
-    const seq = ++loadSeqRef.current;
     const emailRedirectTo = getWebRedirectUrl();
     const { data, error } = await supabase.auth.signUp({
       email: payload.email.trim().toLowerCase(),
@@ -253,6 +260,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     if (!data.session || !data.user) {
       return { needsEmailConfirmation: true, user: null };
     }
+    const seq = ++loadSeqRef.current;
     const profile = await api.getProfile(data.user.id);
     if (mountedRef.current && seq === loadSeqRef.current) {
       setToken(data.session.access_token);
@@ -296,11 +304,20 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     return res.user;
   };
 
+  const clearPasswordRecoveryMode = () => {
+    if (mountedRef.current) {
+      setPasswordRecoveryMode(false);
+    }
+  };
+
   const refreshUser = async () => {
+    const seq = ++loadSeqRef.current;
     const { data } = await supabase.auth.getUser();
-    if (!data.user) return;
+    if (!data.user || !mountedRef.current || seq !== loadSeqRef.current) return;
     const profile = await api.getProfile(data.user.id);
-    setUser(profile);
+    if (mountedRef.current && seq === loadSeqRef.current) {
+      setUser(profile);
+    }
   };
 
   const logout = async () => {
@@ -334,6 +351,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         requestPasswordReset,
         updatePassword,
         passwordRecoveryMode,
+        clearPasswordRecoveryMode,
         completeOnboarding,
         refreshUser,
         logout,

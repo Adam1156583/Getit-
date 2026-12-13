@@ -35,7 +35,7 @@ test.describe('getit! Live End-to-End Browser QA', () => {
     page,
   }) => {
     const { pageErrors, consoleErrors, failedResponses, forbiddenThirdPartyRequests } = trackErrors(page);
-    await page.goto('http://localhost:5174', { waitUntil: 'networkidle' });
+    await page.goto('http://localhost:5174', { waitUntil: 'domcontentloaded' });
 
     await expect(page.getByRole('heading', { name: /Get your life together\./ })).toBeVisible();
     await expect(page.getByText('And get rewarded.', { exact: true })).toBeVisible();
@@ -72,8 +72,9 @@ test.describe('getit! Live End-to-End Browser QA', () => {
     await expect(page.getByText('Please accept the EU GDPR inquiry consent before submitting.')).toBeVisible();
 
     // Try waitlist signup WITHOUT checking 16+ -> must show GDPR Art. 8 error
+    const uniqueEmail = `e2e-pw-waitlist-${Date.now()}@example.com`;
     const emailInput = page.getByPlaceholder('name@uni-muenchen.de');
-    await emailInput.fill('e2e-pw-waitlist@example.com');
+    await emailInput.fill(uniqueEmail);
     await page.getByRole('button', { name: 'Join the Waitlist' }).click();
     await expect(page.getByText('Please confirm you are at least 16 years old')).toBeVisible();
 
@@ -90,7 +91,7 @@ test.describe('getit! Live End-to-End Browser QA', () => {
 
     // Test self-service GDPR Art. 7(3) / § 7 UWG waitlist unsubscribe & cleanup
     await page.getByRole('button', { name: /Already registered\? Unsubscribe/ }).click();
-    await page.getByPlaceholder('Enter email to erase').fill('e2e-pw-waitlist@example.com');
+    await page.getByPlaceholder('Enter email to erase').fill(uniqueEmail);
     await page.getByRole('button', { name: 'Unsubscribe & Erase' }).click();
     await expect(
       page.getByText(/immediately removed from our EU waitlist/)
@@ -125,12 +126,15 @@ test.describe('getit! Live End-to-End Browser QA', () => {
 
     expect(forbiddenThirdPartyRequests).toEqual([]);
     expect(pageErrors).toEqual([]);
-    const unexpectedConsoleErrors = wasDuplicate
+    const hasWaitlist409 =
+      wasDuplicate &&
+      failedResponses.some((r) => r.status === 409 && r.url.includes('/rest/v1/waitlist_signups'));
+    const unexpectedConsoleErrors = hasWaitlist409
       ? consoleErrors.filter((msg) => !msg.includes('status of 409'))
       : consoleErrors;
     expect(unexpectedConsoleErrors).toEqual([]);
     const unexpectedHttpFailures = wasDuplicate
-      ? failedResponses.filter((r) => r.status !== 409)
+      ? failedResponses.filter((r) => !(r.status === 409 && r.url.includes('/rest/v1/waitlist_signups')))
       : failedResponses;
     expect(unexpectedHttpFailures).toEqual([]);
   });
@@ -141,7 +145,7 @@ test.describe('getit! Live End-to-End Browser QA', () => {
     await page.setViewportSize({ width: 390, height: 844 });
     const { pageErrors, consoleErrors, failedResponses, forbiddenThirdPartyRequests } =
       trackErrors(page);
-    await page.goto('http://localhost:5174', { waitUntil: 'networkidle' });
+    await page.goto('http://localhost:5174', { waitUntil: 'domcontentloaded' });
 
     await expect(page.getByRole('button', { name: 'Join the Waitlist' })).toBeVisible();
     await expect(page.getByText('Four Pillars. You Pick Two.')).toBeVisible();
@@ -154,7 +158,7 @@ test.describe('getit! Live End-to-End Browser QA', () => {
     // Verify § 7 UWG Double Opt-In URL confirmation token handling cleans URL & renders notice
     await page.goto(
       'http://localhost:5174/?confirm_waitlist=00000000-0000-0000-0000-000000000000',
-      { waitUntil: 'networkidle' }
+      { waitUntil: 'domcontentloaded' }
     );
     await expect(page.getByTestId('doi-status-banner')).toContainText(
       /invalid or the signup has already been erased/i
@@ -172,7 +176,7 @@ test.describe('getit! Live End-to-End Browser QA', () => {
   }) => {
     const { pageErrors, consoleErrors, failedResponses, forbiddenThirdPartyRequests } =
       trackErrors(page);
-    await page.goto('http://localhost:8081', { waitUntil: 'networkidle' });
+    await page.goto('http://localhost:8081', { waitUntil: 'domcontentloaded' });
 
     await expect(page.getByText('Get your life together. And get rewarded.')).toBeVisible({
       timeout: 15_000,
@@ -209,13 +213,13 @@ test.describe('getit! Live End-to-End Browser QA', () => {
   }) => {
     const { pageErrors, consoleErrors, failedResponses, forbiddenThirdPartyRequests } =
       trackErrors(page);
-    await page.goto('http://localhost:8081', { waitUntil: 'networkidle' });
+    await page.goto('http://localhost:8081', { waitUntil: 'domcontentloaded' });
 
     await page.getByText('Create Account (16+)').click();
     await expect(page.getByText('16+ Age Verification (EU GDPR Art. 8)')).toBeVisible();
 
     const dobInput = page.getByPlaceholder('YYYY-MM-DD');
-    await dobInput.fill('2012-01-01');
+    await dobInput.fill(`${new Date().getFullYear() - 14}-01-01`);
     await expect(page.getByText('< 16')).toBeVisible();
     await expect(page.getByText(/at least 16 years old/i)).toBeVisible();
 
@@ -257,7 +261,7 @@ test.describe('getit! Live End-to-End Browser QA', () => {
   }) => {
     const { pageErrors, consoleErrors, failedResponses, forbiddenThirdPartyRequests } =
       trackErrors(page);
-    await page.goto('http://localhost:8081', { waitUntil: 'networkidle' });
+    await page.goto('http://localhost:8081', { waitUntil: 'domcontentloaded' });
 
     await expect(page.getByText('Welcome back')).toBeVisible({ timeout: 15_000 });
     await page.getByPlaceholder('Email').fill('nonexistent-qa-check@example.com');
@@ -287,7 +291,7 @@ test.describe('getit! Live End-to-End Browser QA', () => {
       trackErrors(page);
 
     for (const protectedPath of ['/profile', '/rewards', '/clubs']) {
-      await page.goto(`http://localhost:8081${protectedPath}`, { waitUntil: 'networkidle' });
+      await page.goto(`http://localhost:8081${protectedPath}`, { waitUntil: 'domcontentloaded' });
       await expect(page.getByText('Get your life together. And get rewarded.')).toBeVisible({
         timeout: 15_000,
       });
@@ -304,7 +308,7 @@ test.describe('getit! Live End-to-End Browser QA', () => {
   }) => {
     const { pageErrors, consoleErrors, failedResponses, forbiddenThirdPartyRequests } =
       trackErrors(page);
-    await page.goto('http://localhost:5173', { waitUntil: 'networkidle' });
+    await page.goto('http://localhost:5173', { waitUntil: 'domcontentloaded' });
 
     await expect(page.getByText('Partner & B2B')).toBeVisible();
     await expect(page.getByText('Validate QR vouchers, launch live offers.')).toBeVisible();
@@ -321,7 +325,7 @@ test.describe('getit! Live End-to-End Browser QA', () => {
     await expect(regCheckboxes.nth(1)).not.toBeChecked();
 
     await page.getByPlaceholder('Laura M.').fill('QA Partner');
-    await page.locator('input[type="date"]').fill('2012-01-01');
+    await page.locator('input[type="date"]').fill(`${new Date().getFullYear() - 14}-01-01`);
     await page.getByPlaceholder('partner@frischemarkt.de').fill('qa-partner@example.com');
     await page.getByPlaceholder('••••••••').fill('TestPass123!');
     await page.getByRole('button', { name: 'Create Partner Account' }).click();
@@ -359,7 +363,7 @@ test.describe('getit! Live End-to-End Browser QA', () => {
     await page.setViewportSize({ width: 390, height: 844 });
     const { pageErrors, consoleErrors, failedResponses, forbiddenThirdPartyRequests } =
       trackErrors(page);
-    await page.goto('http://localhost:5173', { waitUntil: 'networkidle' });
+    await page.goto('http://localhost:5173', { waitUntil: 'domcontentloaded' });
 
     await expect(page.getByRole('button', { name: 'Sign In', exact: true }).first()).toBeVisible();
 

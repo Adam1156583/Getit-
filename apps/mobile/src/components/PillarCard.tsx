@@ -49,7 +49,17 @@ export function PillarCard({
 
   const underCapMins = Math.max(30, Math.min(150, Math.floor(log.targetValue)));
   const isOverScreenCap =
-    log.pillar === 'screen_time' && log.currentValue > log.targetValue;
+    log.pillar === 'screen_time' && !log.completed && log.currentValue > log.targetValue;
+  const displayUnit = isDe
+    ? log.pillar === 'movement'
+      ? 'Schritte'
+      : log.pillar === 'nutrition'
+        ? 'Checks'
+        : log.pillar === 'sleep'
+          ? 'Std.'
+          : 'Min.'
+    : log.unit;
+  const ptsUnit = isDe ? 'Pkt' : 'pts';
 
   const progress =
     log.pillar === 'screen_time'
@@ -81,16 +91,16 @@ export function PillarCard({
             </View>
             <Text style={{ fontSize: 17, fontWeight: '800', color: COLORS.dark }}>{meta.title}</Text>
             {log.completed ? (
-              <LimeBadge label={`+${PILLAR_POINTS[log.pillar]} pts`} variant="dark" />
+              <LimeBadge label={`+${PILLAR_POINTS[log.pillar]} ${ptsUnit}`} variant="dark" />
             ) : (
-              <LimeBadge label={`+${PILLAR_POINTS[log.pillar]} pts`} variant="muted" />
+              <LimeBadge label={`+${PILLAR_POINTS[log.pillar]} ${ptsUnit}`} variant="muted" />
             )}
           </View>
           <Text style={{ fontSize: 12, color: COLORS.textSecondary }}>{meta.subtitle}</Text>
           <Text style={{ fontSize: 14, fontWeight: '700', color: COLORS.dark, marginTop: 2 }}>
             {log.pillar === 'screen_time'
-              ? `${log.currentValue} / ≤${log.targetValue} ${log.unit}`
-              : `${log.currentValue} / ${log.targetValue} ${log.unit}`}
+              ? `${log.currentValue} / ≤${log.targetValue} ${displayUnit}`
+              : `${log.currentValue} / ${log.targetValue} ${displayUnit}`}
           </Text>
         </View>
 
@@ -106,7 +116,7 @@ export function PillarCard({
           label={
             isOverScreenCap
               ? isDe
-                ? 'Über Limit'
+                ? 'Limit!'
                 : 'Over'
               : log.completed
                 ? '✓'

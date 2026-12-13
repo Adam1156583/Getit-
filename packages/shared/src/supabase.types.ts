@@ -326,6 +326,7 @@ export type Database = {
           id: string
           is_demo: boolean
           name: string
+          verified: boolean
         }
         ComputedFields: never
         Insert: {
@@ -336,6 +337,7 @@ export type Database = {
           id?: string
           is_demo?: boolean
           name: string
+          verified?: boolean
         }
         Update: {
           b2b_license_type?: string
@@ -345,6 +347,7 @@ export type Database = {
           id?: string
           is_demo?: boolean
           name?: string
+          verified?: boolean
         }
         Relationships: []
       }
@@ -392,6 +395,7 @@ export type Database = {
           ad_free: boolean
           age_verified_16_plus: boolean
           club_id: string | null
+          club_joined_at: string | null
           consent_version: string
           created_at: string
           daily_reminder_enabled: boolean
@@ -400,11 +404,14 @@ export type Database = {
           display_name: string
           email: string
           eu_region: string
+          freezes_month: string | null
+          freezes_used_this_month: number
           gdpr_consent_at: string
           health_data_consent_at: string | null
           health_permissions: NonNullable<Json>
           id: string
           last_completed_date: string | null
+          last_freeze_date: string | null
           last_subscription_event_at_ms: number
           longest_streak: number
           onboarding_completed: boolean
@@ -424,6 +431,7 @@ export type Database = {
           ad_free?: boolean
           age_verified_16_plus?: boolean
           club_id?: string | null
+          club_joined_at?: string | null
           consent_version?: string
           created_at?: string
           daily_reminder_enabled?: boolean
@@ -432,11 +440,14 @@ export type Database = {
           display_name: string
           email: string
           eu_region?: string
+          freezes_month?: string | null
+          freezes_used_this_month?: number
           gdpr_consent_at?: string
           health_data_consent_at?: string | null
           health_permissions?: NonNullable<Json>
           id: string
           last_completed_date?: string | null
+          last_freeze_date?: string | null
           last_subscription_event_at_ms?: number
           longest_streak?: number
           onboarding_completed?: boolean
@@ -455,6 +466,7 @@ export type Database = {
           ad_free?: boolean
           age_verified_16_plus?: boolean
           club_id?: string | null
+          club_joined_at?: string | null
           consent_version?: string
           created_at?: string
           daily_reminder_enabled?: boolean
@@ -463,11 +475,14 @@ export type Database = {
           display_name?: string
           email?: string
           eu_region?: string
+          freezes_month?: string | null
+          freezes_used_this_month?: number
           gdpr_consent_at?: string
           health_data_consent_at?: string | null
           health_permissions?: NonNullable<Json>
           id?: string
           last_completed_date?: string | null
+          last_freeze_date?: string | null
           last_subscription_event_at_ms?: number
           longest_streak?: number
           onboarding_completed?: boolean
@@ -854,6 +869,7 @@ export type Database = {
           ad_free: boolean
           age_verified_16_plus: boolean
           club_id: string | null
+          club_joined_at: string | null
           consent_version: string
           created_at: string
           daily_reminder_enabled: boolean
@@ -862,11 +878,14 @@ export type Database = {
           display_name: string
           email: string
           eu_region: string
+          freezes_month: string | null
+          freezes_used_this_month: number
           gdpr_consent_at: string
           health_data_consent_at: string | null
           health_permissions: NonNullable<Json>
           id: string
           last_completed_date: string | null
+          last_freeze_date: string | null
           last_subscription_event_at_ms: number
           longest_streak: number
           onboarding_completed: boolean
@@ -924,6 +943,7 @@ export type Database = {
           ad_free: boolean
           age_verified_16_plus: boolean
           club_id: string | null
+          club_joined_at: string | null
           consent_version: string
           created_at: string
           daily_reminder_enabled: boolean
@@ -932,11 +952,14 @@ export type Database = {
           display_name: string
           email: string
           eu_region: string
+          freezes_month: string | null
+          freezes_used_this_month: number
           gdpr_consent_at: string
           health_data_consent_at: string | null
           health_permissions: NonNullable<Json>
           id: string
           last_completed_date: string | null
+          last_freeze_date: string | null
           last_subscription_event_at_ms: number
           longest_streak: number
           onboarding_completed: boolean
@@ -972,6 +995,7 @@ export type Database = {
           id: string
           is_demo: boolean
           name: string
+          verified: boolean
         }
         SetofOptions: {
           from: "*"
@@ -990,6 +1014,7 @@ export type Database = {
           id: string
           is_demo: boolean
           name: string
+          verified: boolean
         }
         SetofOptions: {
           from: "*"
@@ -1038,6 +1063,7 @@ export type Database = {
           id: string
           is_demo: boolean
           name: string
+          verified: boolean
         }
         SetofOptions: {
           from: "*"
@@ -1067,6 +1093,7 @@ export type Database = {
           ad_free: boolean
           age_verified_16_plus: boolean
           club_id: string | null
+          club_joined_at: string | null
           consent_version: string
           created_at: string
           daily_reminder_enabled: boolean
@@ -1075,11 +1102,14 @@ export type Database = {
           display_name: string
           email: string
           eu_region: string
+          freezes_month: string | null
+          freezes_used_this_month: number
           gdpr_consent_at: string
           health_data_consent_at: string | null
           health_permissions: NonNullable<Json>
           id: string
           last_completed_date: string | null
+          last_freeze_date: string | null
           last_subscription_event_at_ms: number
           longest_streak: number
           onboarding_completed: boolean
@@ -1101,12 +1131,24 @@ export type Database = {
           isSetofReturn: false
         }
       }
+      service_process_revenuecat_webhook: {
+        Args: {
+          p_app_user_id: string
+          p_event_id: string
+          p_event_timestamp_ms: number
+          p_event_type: string
+          p_new_tier: string
+          p_product_id?: string
+        }
+        Returns: Json
+      }
       set_subscription_tier: {
         Args: { p_tier: string }
         Returns: {
           ad_free: boolean
           age_verified_16_plus: boolean
           club_id: string | null
+          club_joined_at: string | null
           consent_version: string
           created_at: string
           daily_reminder_enabled: boolean
@@ -1115,11 +1157,14 @@ export type Database = {
           display_name: string
           email: string
           eu_region: string
+          freezes_month: string | null
+          freezes_used_this_month: number
           gdpr_consent_at: string
           health_data_consent_at: string | null
           health_permissions: NonNullable<Json>
           id: string
           last_completed_date: string | null
+          last_freeze_date: string | null
           last_subscription_event_at_ms: number
           longest_streak: number
           onboarding_completed: boolean
@@ -1158,6 +1203,7 @@ export type Database = {
           ad_free: boolean
           age_verified_16_plus: boolean
           club_id: string | null
+          club_joined_at: string | null
           consent_version: string
           created_at: string
           daily_reminder_enabled: boolean
@@ -1166,11 +1212,14 @@ export type Database = {
           display_name: string
           email: string
           eu_region: string
+          freezes_month: string | null
+          freezes_used_this_month: number
           gdpr_consent_at: string
           health_data_consent_at: string | null
           health_permissions: NonNullable<Json>
           id: string
           last_completed_date: string | null
+          last_freeze_date: string | null
           last_subscription_event_at_ms: number
           longest_streak: number
           onboarding_completed: boolean
@@ -1198,6 +1247,7 @@ export type Database = {
           ad_free: boolean
           age_verified_16_plus: boolean
           club_id: string | null
+          club_joined_at: string | null
           consent_version: string
           created_at: string
           daily_reminder_enabled: boolean
@@ -1206,11 +1256,14 @@ export type Database = {
           display_name: string
           email: string
           eu_region: string
+          freezes_month: string | null
+          freezes_used_this_month: number
           gdpr_consent_at: string
           health_data_consent_at: string | null
           health_permissions: NonNullable<Json>
           id: string
           last_completed_date: string | null
+          last_freeze_date: string | null
           last_subscription_event_at_ms: number
           longest_streak: number
           onboarding_completed: boolean
@@ -1238,6 +1291,7 @@ export type Database = {
           ad_free: boolean
           age_verified_16_plus: boolean
           club_id: string | null
+          club_joined_at: string | null
           consent_version: string
           created_at: string
           daily_reminder_enabled: boolean
@@ -1246,11 +1300,14 @@ export type Database = {
           display_name: string
           email: string
           eu_region: string
+          freezes_month: string | null
+          freezes_used_this_month: number
           gdpr_consent_at: string
           health_data_consent_at: string | null
           health_permissions: NonNullable<Json>
           id: string
           last_completed_date: string | null
+          last_freeze_date: string | null
           last_subscription_event_at_ms: number
           longest_streak: number
           onboarding_completed: boolean
@@ -1278,6 +1335,7 @@ export type Database = {
           ad_free: boolean
           age_verified_16_plus: boolean
           club_id: string | null
+          club_joined_at: string | null
           consent_version: string
           created_at: string
           daily_reminder_enabled: boolean
@@ -1286,11 +1344,14 @@ export type Database = {
           display_name: string
           email: string
           eu_region: string
+          freezes_month: string | null
+          freezes_used_this_month: number
           gdpr_consent_at: string
           health_data_consent_at: string | null
           health_permissions: NonNullable<Json>
           id: string
           last_completed_date: string | null
+          last_freeze_date: string | null
           last_subscription_event_at_ms: number
           longest_streak: number
           onboarding_completed: boolean
@@ -1318,6 +1379,7 @@ export type Database = {
           ad_free: boolean
           age_verified_16_plus: boolean
           club_id: string | null
+          club_joined_at: string | null
           consent_version: string
           created_at: string
           daily_reminder_enabled: boolean
@@ -1326,11 +1388,14 @@ export type Database = {
           display_name: string
           email: string
           eu_region: string
+          freezes_month: string | null
+          freezes_used_this_month: number
           gdpr_consent_at: string
           health_data_consent_at: string | null
           health_permissions: NonNullable<Json>
           id: string
           last_completed_date: string | null
+          last_freeze_date: string | null
           last_subscription_event_at_ms: number
           longest_streak: number
           onboarding_completed: boolean
@@ -1358,6 +1423,7 @@ export type Database = {
           ad_free: boolean
           age_verified_16_plus: boolean
           club_id: string | null
+          club_joined_at: string | null
           consent_version: string
           created_at: string
           daily_reminder_enabled: boolean
@@ -1366,11 +1432,14 @@ export type Database = {
           display_name: string
           email: string
           eu_region: string
+          freezes_month: string | null
+          freezes_used_this_month: number
           gdpr_consent_at: string
           health_data_consent_at: string | null
           health_permissions: NonNullable<Json>
           id: string
           last_completed_date: string | null
+          last_freeze_date: string | null
           last_subscription_event_at_ms: number
           longest_streak: number
           onboarding_completed: boolean

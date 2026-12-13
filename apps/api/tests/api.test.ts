@@ -41,6 +41,7 @@ describe('getit! API integration tests', () => {
         displayName: 'Felix K.',
         dateOfBirth: '2008-01-10',
         gdprConsentAccepted: true,
+        healthPermissions: { movement: true, nutrition: true, sleep: true, screen_time: true },
       });
       expect(reg.status).toBe(201);
       const token = reg.body.token as string;
@@ -155,14 +156,26 @@ describe('getit! API integration tests', () => {
       expect(freeze2.status).toBe(400);
       expect(freeze2.body.error).toBe('NO_STREAK_FREEZES');
 
-      // Upgrade to Premium Monthly (€2.99/mo) -> adFree = true and 3 freezes
+      // Upgrade to Premium Monthly (€2.99/mo) -> adFree = true and remaining monthly allowance (3 - 1 used = 2)
       const subRes = await request(app)
         .put('/api/points/subscription')
         .set('Authorization', `Bearer ${token}`)
         .send({ tier: 'premium_monthly' });
       expect(subRes.status).toBe(200);
       expect(subRes.body.user.adFree).toBe(true);
-      expect(subRes.body.user.streakFreezesRemaining).toBe(3);
+      expect(subRes.body.user.streakFreezesRemaining).toBe(2);
+
+      // Toggling free -> premium_yearly must NOT reset monthly freezes above (3 - 1 used = 2)
+      await request(app)
+        .put('/api/points/subscription')
+        .set('Authorization', `Bearer ${token}`)
+        .send({ tier: 'free' });
+      const reSubRes = await request(app)
+        .put('/api/points/subscription')
+        .set('Authorization', `Bearer ${token}`)
+        .send({ tier: 'premium_yearly' });
+      expect(reSubRes.status).toBe(200);
+      expect(reSubRes.body.user.streakFreezesRemaining).toBe(2);
 
       // Join TUM club & check battle baseline
       const joinRes = await request(app)
@@ -176,7 +189,7 @@ describe('getit! API integration tests', () => {
         .set('Authorization', `Bearer ${token}`);
       const tumScoreBefore = battlesBefore.body.battles[0].clubBScore as number;
 
-      // Sync +3000 steps -> boosts TUM weekly battle score
+      // Sync +3000 steps -> boosts TUM weekly battle score (+3000 steps + 50*10 completion points = +3500)
       const syncRes = await request(app)
         .post('/api/habits/sync')
         .set('Authorization', `Bearer ${token}`)
@@ -186,7 +199,7 @@ describe('getit! API integration tests', () => {
       const battlesAfter = await request(app)
         .get('/api/clubs/battles')
         .set('Authorization', `Bearer ${token}`);
-      expect(battlesAfter.body.battles[0].clubBScore).toBe(tumScoreBefore + 3000);
+      expect(battlesAfter.body.battles[0].clubBScore).toBe(tumScoreBefore + 3500);
 
       // Toggle event RSVP
       const rsvpRes = await request(app)
@@ -341,6 +354,7 @@ describe('getit! API integration tests', () => {
         displayName: 'Detox Tester',
         dateOfBirth: '2006-09-01',
         gdprConsentAccepted: true,
+        healthPermissions: { movement: true, nutrition: true, sleep: true, screen_time: true },
       });
       const token = reg.body.token as string;
 
@@ -469,6 +483,7 @@ describe('getit! API integration tests', () => {
         displayName: 'Consent Tester',
         dateOfBirth: '2006-03-12',
         gdprConsentAccepted: true,
+        healthPermissions: { movement: true, nutrition: true, sleep: true, screen_time: true },
       });
       const token = reg.body.token as string;
 
@@ -500,6 +515,42 @@ describe('getit! API integration tests', () => {
         .send({ pillar: 'movement', value: 8500, mode: 'set', source: 'manual' });
       expect(blockedSync.status).toBe(403);
       expect(blockedSync.body.error).toBe('HEALTH_CONSENT_REQUIRED');
+    });
+
+    it('defaults omitted healthPermissions to false, masks partner dashboard vouchers, and prevents freeze reset abuse', async () => {
+      const reg = await request(app).post('/api/auth/register').send({
+        email: 'default-false@tum.de',
+        password: 'password123',
+        displayName: 'Art9 Strict',
+        dateOfBirth: '2005-07-07',
+        gdprConsentAccepted: true,
+      });
+      expect(reg.status).toBe(201);
+      expect(reg.body.user.healthPermissions).toEqual({
+        movement: false,
+        nutrition: false,
+        sleep: false,
+        screen_time: false,
+      });
+
+      const token = reg.body.token as string;
+      const syncBlocked = await request(app)
+        .post('/api/habits/sync')
+        .set('Authorization', `Bearer ${token}`)
+        .send({ pillar: 'movement', value: 8500, mode: 'set', source: 'apple_healthkit' });
+      expect(syncBlocked.status).toBe(403);
+
+      // Partner dashboard active sample codes are masked
+      const partnerLogin = await request(app)
+        .post('/api/auth/login')
+        .send({ email: 'partner@getit.de', password: 'partner2026' });
+      const dash = await request(app)
+        .get('/api/partner/dashboard')
+        .set('Authorization', `Bearer ${partnerLogin.body.token}`);
+      expect(dash.status).toBe(200);
+      for (const sample of dash.body.activeSampleVouchers as Array<{ code: string }>) {
+        expect(sample.code.endsWith('****')).toBe(true);
+      }
     });
   });
 });

@@ -27,7 +27,7 @@ const LOCALIZED_UNITS: Record<'en' | 'de', Record<HabitPillar, string>> = {
 
 export default function OnboardingScreen() {
   const router = useRouter();
-  const { loading, token, user, completeOnboarding } = useAuth();
+  const { loading, token, user, completeOnboarding, passwordRecoveryMode } = useAuth();
   const { lang, t } = useLanguage();
   const isDe = lang === 'de';
 
@@ -43,6 +43,10 @@ export default function OnboardingScreen() {
         </View>
       </SafeAreaView>
     );
+  }
+
+  if (passwordRecoveryMode) {
+    return <Redirect href="/(auth)/reset-password" />;
   }
 
   if (!user || !token) {

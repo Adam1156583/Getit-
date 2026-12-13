@@ -81,6 +81,91 @@ interface AdminOverviewPayload {
   }>;
 }
 
+function captureInitialPartnerAuthState(): { recoveryIntent: boolean; authError: string | null } {
+  if (typeof window === 'undefined') {
+    return { recoveryIntent: false, authError: null };
+  }
+  const searchParams = new URLSearchParams(window.location.search);
+  const hashRaw = window.location.hash.startsWith('#')
+    ? window.location.hash.slice(1)
+    : window.location.hash;
+  const hashParams = new URLSearchParams(hashRaw);
+
+  const errDesc =
+    hashParams.get('error_description') ??
+    searchParams.get('error_description') ??
+    hashParams.get('error') ??
+    searchParams.get('error');
+  const hasError = Boolean(errDesc);
+  const recoveryIntent =
+    !hasError &&
+    (hashParams.get('type') === 'recovery' || searchParams.get('type') === 'recovery');
+
+  if (hasError || searchParams.has('type')) {
+    searchParams.delete('type');
+    searchParams.delete('error');
+    searchParams.delete('error_code');
+    searchParams.delete('error_description');
+    const nextQs = searchParams.toString();
+    const nextHash = hasError ? '' : window.location.hash;
+    window.history.replaceState(
+      {},
+      '',
+      `${window.location.pathname}${nextQs ? `?${nextQs}` : ''}${nextHash}`
+    );
+  }
+  return {
+    recoveryIntent,
+    authError: errDesc ? errDesc.replace(/\+/g, ' ') : null,
+  };
+}
+
+const INITIAL_AUTH_STATE = captureInitialPartnerAuthState();
+
+function localizeVoucherReason(reason: string | undefined, isDe: boolean): string {
+  if (!isDe) {
+    return reason ?? 'Voucher is invalid or expired.';
+  }
+  if (!reason) return 'Gutschein ist ungültig oder abgelaufen.';
+  if (/redeemed/i.test(reason)) return 'Gutschein wurde bereits eingelöst.';
+  if (/expired/i.test(reason)) return 'Gutschein ist abgelaufen.';
+  return reason;
+}
+
+function localizeVoucherStatus(status: string, isDe: boolean): string {
+  if (!isDe) return status;
+  if (status === 'active') return 'AKTIV';
+  if (status === 'redeemed') return 'EINGELÖST';
+  if (status === 'expired') return 'ABGELAUFEN';
+  return status;
+}
+
+async function copyPartnerText(text: string): Promise<boolean> {
+  if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
+    try {
+      await navigator.clipboard.writeText(text);
+      return true;
+    } catch {
+      // fall through
+    }
+  }
+  if (typeof document === 'undefined') return false;
+  try {
+    const ta = document.createElement('textarea');
+    ta.value = text;
+    ta.setAttribute('readonly', '');
+    ta.style.position = 'fixed';
+    ta.style.opacity = '0';
+    document.body.appendChild(ta);
+    ta.select();
+    const ok = document.execCommand('copy');
+    document.body.removeChild(ta);
+    return ok;
+  } catch {
+    return false;
+  }
+}
+
 export default function App() {
   const [session, setSession] = useState<Session | null>(null);
   const [authReady, setAuthReady] = useState(false);
@@ -114,7 +199,9 @@ export default function App() {
   const [chalBudget, setChalBudget] = useState('2000');
 
   // Password recovery state
-  const [recoveryMode, setRecoveryMode] = useState(false);
+  const initialRecoveryRef = useRef(INITIAL_AUTH_STATE.recoveryIntent);
+  const [recoveryMode, setRecoveryMode] = useState(INITIAL_AUTH_STATE.recoveryIntent);
+  const [initialAuthError, setInitialAuthError] = useState<string | null>(INITIAL_AUTH_STATE.authError);
   const [newPassword, setNewPassword] = useState('');
   const [recoveryMsg, setRecoveryMsg] = useState<string | null>(null);
   const [recoveryError, setRecoveryError] = useState<string | null>(null);
@@ -142,6 +229,7 @@ export default function App() {
   const userId = session?.user?.id ?? null;
   const dashReqSeqRef = useRef(0);
   const validateReqSeqRef = useRef(0);
+  const actionBusyRef = useRef(false);
   const activeUserIdRef = useRef<string | null>(null);
   const isDeRef = useRef(isDe);
   activeUserIdRef.current = userId;
@@ -168,6 +256,11 @@ export default function App() {
     supabase.auth
       .getSession()
       .then(({ data }) => {
+        if (data.session && initialRecoveryRef.current) {
+          setRecoveryMode(true);
+        } else if (!data.session) {
+          setRecoveryMode(false);
+        }
         setSession(data.session);
         setAuthReady(true);
       })
@@ -175,10 +268,18 @@ export default function App() {
         setAuthReady(true);
       });
     const { data: sub } = supabase.auth.onAuthStateChange((event, nextSession) => {
+      if (event === 'INITIAL_SESSION') {
+        return;
+      }
       if (event === 'PASSWORD_RECOVERY') {
         setRecoveryMode(true);
       }
       if (!nextSession || event === 'SIGNED_OUT') {
+        dashReqSeqRef.current++;
+        validateReqSeqRef.current++;
+        actionBusyRef.current = false;
+        setBusy(false);
+        setLoadingDash(false);
         setDashboard(null);
         setHistory([]);
         setAdminOverview(null);
@@ -209,6 +310,7 @@ export default function App() {
         setB2bQuoteError(null);
         if (event === 'SIGNED_OUT') {
           setRecoveryMode(false);
+          setInitialAuthError(null);
         }
       }
       setSession(nextSession);
@@ -221,7 +323,7 @@ export default function App() {
   }, [selectedPartnerId]);
 
   const loadDashboard = useCallback(async () => {
-    if (!userId) return;
+    if (!userId || recoveryMode) return;
     const reqSeq = ++dashReqSeqRef.current;
     const reqUserId = userId;
     setLoadingDash(true);
@@ -268,14 +370,14 @@ export default function App() {
         setLoadingDash(false);
       }
     }
-  }, [userId]);
+  }, [userId, recoveryMode]);
 
   useEffect(() => {
     loadDashboard();
   }, [loadDashboard]);
 
   useEffect(() => {
-    if (!userId) return;
+    if (!userId || recoveryMode) return;
     const refreshIfVisible = () => {
       if (document.visibilityState === 'visible') {
         void loadDashboard();
@@ -288,7 +390,18 @@ export default function App() {
       window.clearInterval(intervalId);
       document.removeEventListener('visibilitychange', refreshIfVisible);
     };
-  }, [userId, loadDashboard]);
+  }, [userId, recoveryMode, loadDashboard]);
+
+  const handleSignOut = async () => {
+    try {
+      const { error } = await supabase.auth.signOut();
+      if (error) {
+        await supabase.auth.signOut({ scope: 'local' });
+      }
+    } catch {
+      await supabase.auth.signOut({ scope: 'local' }).catch(() => {});
+    }
+  };
 
   if (!authReady) {
     return (
@@ -299,7 +412,13 @@ export default function App() {
   }
 
   if (!session) {
-    return <AuthGate lang={lang} onToggleLang={() => setLang((l) => (l === 'en' ? 'de' : 'en'))} />;
+    return (
+      <AuthGate
+        lang={lang}
+        onToggleLang={() => setLang((l) => (l === 'en' ? 'de' : 'en'))}
+        initialError={initialAuthError}
+      />
+    );
   }
 
   if (recoveryMode) {
@@ -401,20 +520,65 @@ export default function App() {
     );
   }
 
+  if (!dashboard && loadingDash) {
+    return (
+      <div className="min-h-screen flex items-center justify-center bg-canvas text-dark font-bold">
+        {isDe ? 'Partner-Dashboard wird geladen...' : 'Loading Partner Dashboard...'}
+      </div>
+    );
+  }
+
+  if (!dashboard && !loadingDash) {
+    return (
+      <div className="min-h-screen flex items-center justify-center bg-canvas p-6">
+        <div className="w-full max-w-md rounded-3xl bg-surface border border-border p-6 space-y-4 text-center shadow-sm">
+          <h1 className="text-lg font-black text-dark">
+            {isDe ? 'Dashboard konnte nicht geladen werden' : 'Unable to Load Dashboard'}
+          </h1>
+          {errorMsg && (
+            <p className="rounded-xl bg-red-50 border border-red-200 p-3 text-xs font-bold text-red-700">
+              {errorMsg}
+            </p>
+          )}
+          <div className="flex gap-2 justify-center">
+            <button
+              type="button"
+              onClick={loadDashboard}
+              className="rounded-full bg-dark px-5 py-2 text-xs font-extrabold text-lime"
+            >
+              {isDe ? 'Erneut versuchen' : 'Retry'}
+            </button>
+            <button
+              type="button"
+              onClick={handleSignOut}
+              className="rounded-full border border-border px-5 py-2 text-xs font-bold text-dark"
+            >
+              {isDe ? 'Abmelden' : 'Sign Out'}
+            </button>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
   if (dashboard && dashboard.partners.length === 0 && !adminOverview?.isAdmin) {
     return (
       <PartnerOnboarding
         lang={lang}
+        onToggleLang={() => setLang((l) => (l === 'en' ? 'de' : 'en'))}
+        isAdmin={Boolean(adminOverview?.isAdmin)}
         onLinked={loadDashboard}
-        onSignOut={() => supabase.auth.signOut()}
+        onSignOut={handleSignOut}
       />
     );
   }
 
   const handleValidate = async (rawCode?: string) => {
     const normalized = extractVoucherCode(rawCode ?? codeInput);
-    if (!normalized) return;
+    if (!normalized || actionBusyRef.current) return;
+    const reqUserId = activeUserIdRef.current;
     const reqSeq = ++validateReqSeqRef.current;
+    actionBusyRef.current = true;
     setCodeInput(normalized);
     setBusy(true);
     setErrorMsg(null);
@@ -422,7 +586,7 @@ export default function App() {
 
     try {
       const { data, error } = await supabase.rpc('partner_validate_voucher', { p_code: normalized });
-      if (reqSeq !== validateReqSeqRef.current) return;
+      if (reqSeq !== validateReqSeqRef.current || activeUserIdRef.current !== reqUserId) return;
       if (error) throw error;
       const res = data as unknown as { valid: boolean; voucher: Voucher; reason?: string };
       setValidatedVoucher(res.voucher);
@@ -433,23 +597,24 @@ export default function App() {
             : 'Valid active voucher — ready for checkout.'
         );
       } else {
-        setErrorMsg(
-          res.reason ?? (isDe ? 'Gutschein ist ungültig oder abgelaufen.' : 'Voucher is invalid or expired.')
-        );
+        setErrorMsg(localizeVoucherReason(res.reason, isDe));
       }
     } catch (err) {
-      if (reqSeq !== validateReqSeqRef.current) return;
+      if (reqSeq !== validateReqSeqRef.current || activeUserIdRef.current !== reqUserId) return;
       setValidatedVoucher(null);
       setErrorMsg(getErrorMessage(err, isDe ? 'Prüfung fehlgeschlagen.' : 'Validation failed'));
     } finally {
       if (reqSeq === validateReqSeqRef.current) {
+        actionBusyRef.current = false;
         setBusy(false);
       }
     }
   };
 
   const handleMarkRedeemed = async () => {
-    if (!validatedVoucher) return;
+    if (!validatedVoucher || actionBusyRef.current) return;
+    const reqUserId = activeUserIdRef.current;
+    actionBusyRef.current = true;
     setBusy(true);
     setErrorMsg(null);
     setStatusMsg(null);
@@ -457,6 +622,7 @@ export default function App() {
       const { data, error } = await supabase.rpc('partner_redeem_voucher', {
         p_code: validatedVoucher.code,
       });
+      if (activeUserIdRef.current !== reqUserId) return;
       if (error) throw error;
       const res = data as unknown as { voucher: Voucher; commissionEarnedEur: number };
       setValidatedVoucher(res.voucher);
@@ -467,14 +633,19 @@ export default function App() {
       );
       await loadDashboard();
     } catch (err) {
-      setErrorMsg(getErrorMessage(err, isDe ? 'Einlösung fehlgeschlagen.' : 'Redemption failed'));
+      if (activeUserIdRef.current === reqUserId) {
+        setErrorMsg(getErrorMessage(err, isDe ? 'Einlösung fehlgeschlagen.' : 'Redemption failed'));
+      }
     } finally {
+      actionBusyRef.current = false;
       setBusy(false);
     }
   };
 
   const handleCreateOffer = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (actionBusyRef.current) return;
+    const reqUserId = activeUserIdRef.current;
     setErrorMsg(null);
     setStatusMsg(null);
     if (!selectedPartnerId) {
@@ -521,6 +692,7 @@ export default function App() {
       );
       return;
     }
+    actionBusyRef.current = true;
     setBusy(true);
     try {
       const { error } = await supabase.rpc('partner_create_offer', {
@@ -532,23 +704,30 @@ export default function App() {
         p_discount_label: discount,
         p_expiry_hours: 48,
       });
+      if (activeUserIdRef.current !== reqUserId) return;
       if (error) throw error;
       setOfferTitle('');
       setOfferDesc('');
       setStatusMsg(
         isDe
-          ? 'Neues Angebot live im Marktplatz der App veröffentlicht!'
-          : 'New offer published live to the mobile app Rewards Marketplace!'
+          ? 'Neues Angebot gespeichert!'
+          : 'New offer saved!'
       );
       await loadDashboard();
     } catch (err) {
-      setErrorMsg(getErrorMessage(err, isDe ? 'Angebot konnte nicht erstellt werden.' : 'Failed to create offer'));
+      if (activeUserIdRef.current === reqUserId) {
+        setErrorMsg(getErrorMessage(err, isDe ? 'Angebot konnte nicht erstellt werden.' : 'Failed to create offer'));
+      }
     } finally {
+      actionBusyRef.current = false;
       setBusy(false);
     }
   };
 
   const handleToggleOffer = async (offer: Reward) => {
+    if (actionBusyRef.current) return;
+    const reqUserId = activeUserIdRef.current;
+    actionBusyRef.current = true;
     setBusy(true);
     setErrorMsg(null);
     setStatusMsg(null);
@@ -557,18 +736,25 @@ export default function App() {
         p_reward_id: offer.id,
         p_active: !offer.active,
       });
+      if (activeUserIdRef.current !== reqUserId) return;
       if (error) throw error;
       await loadDashboard();
     } catch (err) {
-      setErrorMsg(
-        getErrorMessage(err, isDe ? 'Angebotsstatus konnte nicht aktualisiert werden.' : 'Failed to update offer status')
-      );
+      if (activeUserIdRef.current === reqUserId) {
+        setErrorMsg(
+          getErrorMessage(err, isDe ? 'Angebotsstatus konnte nicht aktualisiert werden.' : 'Failed to update offer status')
+        );
+      }
     } finally {
+      actionBusyRef.current = false;
       setBusy(false);
     }
   };
 
   const handleRestockOffer = async (offer: Reward, delta: number) => {
+    if (actionBusyRef.current) return;
+    const reqUserId = activeUserIdRef.current;
+    actionBusyRef.current = true;
     setBusy(true);
     setErrorMsg(null);
     setStatusMsg(null);
@@ -577,6 +763,7 @@ export default function App() {
         p_reward_id: offer.id,
         p_stock_delta: delta,
       });
+      if (activeUserIdRef.current !== reqUserId) return;
       if (error) throw error;
       setStatusMsg(
         isDe
@@ -585,8 +772,11 @@ export default function App() {
       );
       await loadDashboard();
     } catch (err) {
-      setErrorMsg(getErrorMessage(err, isDe ? 'Bestand konnte nicht erhöht werden.' : 'Failed to restock offer'));
+      if (activeUserIdRef.current === reqUserId) {
+        setErrorMsg(getErrorMessage(err, isDe ? 'Bestand konnte nicht erhöht werden.' : 'Failed to restock offer'));
+      }
     } finally {
+      actionBusyRef.current = false;
       setBusy(false);
     }
   };
@@ -598,6 +788,8 @@ export default function App() {
   };
 
   const handleSaveEditOffer = async (offerId: string) => {
+    if (actionBusyRef.current) return;
+    const reqUserId = activeUserIdRef.current;
     setErrorMsg(null);
     setStatusMsg(null);
     const parsedCost = Number(editOfferCost);
@@ -618,6 +810,7 @@ export default function App() {
       );
       return;
     }
+    actionBusyRef.current = true;
     setBusy(true);
     try {
       const { error } = await supabase.rpc('partner_update_offer', {
@@ -626,19 +819,25 @@ export default function App() {
         p_points_cost: Math.round(parsedCost),
         p_discount_label: trimmedDiscount,
       });
+      if (activeUserIdRef.current !== reqUserId) return;
       if (error) throw error;
       setEditingOfferId(null);
       setStatusMsg(isDe ? 'Angebot aktualisiert!' : 'Offer updated!');
       await loadDashboard();
     } catch (err) {
-      setErrorMsg(getErrorMessage(err, isDe ? 'Angebot konnte nicht aktualisiert werden.' : 'Failed to update offer'));
+      if (activeUserIdRef.current === reqUserId) {
+        setErrorMsg(getErrorMessage(err, isDe ? 'Angebot konnte nicht aktualisiert werden.' : 'Failed to update offer'));
+      }
     } finally {
+      actionBusyRef.current = false;
       setBusy(false);
     }
   };
 
   const handleCreateChallenge = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (actionBusyRef.current) return;
+    const reqUserId = activeUserIdRef.current;
     setErrorMsg(null);
     setStatusMsg(null);
     if (!selectedPartnerId) {
@@ -677,14 +876,15 @@ export default function App() {
       );
       return;
     }
-    if (!Number.isFinite(parsedBudget) || parsedBudget < 0 || parsedBudget > 1000000) {
+    if (!Number.isFinite(parsedBudget) || parsedBudget < 100 || parsedBudget > 1000000) {
       setErrorMsg(
         isDe
-          ? 'Budget muss zwischen €0 und €1.000.000 liegen.'
-          : 'Budget must be between €0 and €1,000,000.'
+          ? 'Budget muss zwischen €100 und €1.000.000 liegen.'
+          : 'Budget must be between €100 and €1,000,000.'
       );
       return;
     }
+    actionBusyRef.current = true;
     setBusy(true);
     try {
       const { error } = await supabase.rpc('partner_create_challenge', {
@@ -695,14 +895,18 @@ export default function App() {
         p_bonus_points: Math.round(parsedPoints),
         p_budget_eur: Math.round(parsedBudget),
       });
+      if (activeUserIdRef.current !== reqUserId) return;
       if (error) throw error;
       setChalTitle('');
       setChalGoal('');
       setStatusMsg(isDe ? 'Gesponserte Challenge gestartet!' : 'Sponsored challenge launched!');
       await loadDashboard();
     } catch (err) {
-      setErrorMsg(getErrorMessage(err, isDe ? 'Challenge konnte nicht gestartet werden.' : 'Failed to create challenge'));
+      if (activeUserIdRef.current === reqUserId) {
+        setErrorMsg(getErrorMessage(err, isDe ? 'Challenge konnte nicht gestartet werden.' : 'Failed to create challenge'));
+      }
     } finally {
+      actionBusyRef.current = false;
       setBusy(false);
     }
   };
@@ -757,7 +961,7 @@ export default function App() {
               {lang.toUpperCase()}
             </button>
             <button
-              onClick={() => supabase.auth.signOut()}
+              onClick={handleSignOut}
               className="inline-flex items-center gap-1.5 rounded-full border border-border px-3 py-1.5 text-xs font-bold text-dark hover:bg-canvas"
             >
               <LogOut className="h-3.5 w-3.5" />
@@ -865,20 +1069,17 @@ export default function App() {
               <div className="space-y-1.5">
                 <p className="text-[11px] font-bold text-muted">
                   {isDe
-                    ? 'Aktive Kunden-Gutscheine für dein Geschäft:'
-                    : 'Active customer vouchers for your store:'}
+                    ? 'Aktive Kunden-Gutscheine für dein Geschäft (Vorschau):'
+                    : 'Active customer vouchers for your store (preview):'}
                 </p>
                 <div className="flex flex-wrap gap-1.5">
-                  {dashboard.activeSampleVouchers.map((v) => (
-                    <button
-                      type="button"
-                      key={v.code}
-                      disabled={busy}
-                      onClick={() => handleValidate(v.code)}
-                      className="rounded-full bg-canvas border border-border px-3 py-1 text-xs font-bold hover:border-dark disabled:opacity-50"
+                  {dashboard.activeSampleVouchers.map((v, idx) => (
+                    <span
+                      key={`${v.code}-${idx}`}
+                      className="rounded-full bg-canvas border border-border px-3 py-1 text-xs font-mono font-bold text-muted"
                     >
                       {v.code}
-                    </button>
+                    </span>
                   ))}
                 </div>
               </div>
@@ -890,7 +1091,9 @@ export default function App() {
                   <span className="rounded-full bg-dark px-2.5 py-0.5 text-[11px] font-bold text-lime">
                     {validatedVoucher.discountLabel}
                   </span>
-                  <span className="text-xs font-extrabold uppercase">{validatedVoucher.status}</span>
+                  <span className="text-xs font-extrabold uppercase">
+                    {localizeVoucherStatus(validatedVoucher.status, isDe)}
+                  </span>
                 </div>
                 <div>
                   <p className="font-extrabold text-dark">{validatedVoucher.rewardTitle}</p>
@@ -1178,7 +1381,7 @@ export default function App() {
                 <input
                   required
                   type="number"
-                  min={0}
+                  min={100}
                   max={1000000}
                   value={chalBudget}
                   onChange={(e) => setChalBudget(e.target.value)}
@@ -1601,9 +1804,13 @@ export default function App() {
                   </span>
                   <button
                     type="button"
-                    onClick={() => {
-                      navigator.clipboard?.writeText(generatedInvite.code).catch(() => {});
-                      setStatusMsg(isDe ? 'Einladungscode kopiert!' : 'Invite code copied!');
+                    onClick={async () => {
+                      const ok = await copyPartnerText(generatedInvite.code);
+                      if (ok) {
+                        setStatusMsg(isDe ? 'Einladungscode kopiert!' : 'Invite code copied!');
+                      } else {
+                        setErrorMsg(isDe ? 'Kopieren fehlgeschlagen.' : 'Clipboard copy failed.');
+                      }
                     }}
                     className="rounded-full border border-border px-3 py-1 text-xs font-bold text-dark hover:border-dark"
                   >
@@ -1620,6 +1827,9 @@ export default function App() {
               type="button"
               disabled={busy}
               onClick={async () => {
+                if (actionBusyRef.current) return;
+                const reqUserId = activeUserIdRef.current;
+                actionBusyRef.current = true;
                 setBusy(true);
                 setErrorMsg(null);
                 setStatusMsg(null);
@@ -1627,17 +1837,21 @@ export default function App() {
                   const { data, error } = await supabase.rpc('partner_create_invite', {
                     p_partner_id: selectedPartnerId,
                   });
+                  if (activeUserIdRef.current !== reqUserId) return;
                   if (error) throw error;
                   const payload = data as { inviteCode: string; expiresAt: string };
                   setGeneratedInvite({ code: payload.inviteCode, expiresAt: payload.expiresAt });
                 } catch (err) {
-                  setErrorMsg(
-                    getErrorMessage(
-                      err,
-                      isDe ? 'Einladungscode konnte nicht erstellt werden.' : 'Unable to generate invite code'
-                    )
-                  );
+                  if (activeUserIdRef.current === reqUserId) {
+                    setErrorMsg(
+                      getErrorMessage(
+                        err,
+                        isDe ? 'Einladungscode konnte nicht erstellt werden.' : 'Unable to generate invite code'
+                      )
+                    );
+                  }
                 } finally {
+                  actionBusyRef.current = false;
                   setBusy(false);
                 }
               }}
@@ -1666,11 +1880,15 @@ export default function App() {
                 type="button"
                 disabled={busy}
                 onClick={async () => {
+                  if (actionBusyRef.current) return;
+                  const reqUserId = activeUserIdRef.current;
+                  actionBusyRef.current = true;
                   setBusy(true);
                   setErrorMsg(null);
                   setStatusMsg(null);
                   try {
                     const { data, error } = await supabase.rpc('admin_trigger_battle_settlement');
+                    if (activeUserIdRef.current !== reqUserId) return;
                     if (error) throw error;
                     const res = data as { settledCount: number };
                     setStatusMsg(
@@ -1680,10 +1898,13 @@ export default function App() {
                     );
                     await loadDashboard();
                   } catch (err) {
-                    setErrorMsg(
-                      getErrorMessage(err, isDe ? 'Battle-Auswertung fehlgeschlagen.' : 'Battle settlement failed')
-                    );
+                    if (activeUserIdRef.current === reqUserId) {
+                      setErrorMsg(
+                        getErrorMessage(err, isDe ? 'Battle-Auswertung fehlgeschlagen.' : 'Battle settlement failed')
+                      );
+                    }
                   } finally {
+                    actionBusyRef.current = false;
                     setBusy(false);
                   }
                 }}

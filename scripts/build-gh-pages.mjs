@@ -38,7 +38,7 @@ fs.cpSync(mobileDist, path.join(outDir, 'app'), { recursive: true });
 fs.writeFileSync(path.join(outDir, '.nojekyll'), '', 'utf8');
 
 const restoreSnippet = (expectedPrefix) =>
-  `<script>(function(){try{var p=sessionStorage.getItem('__getit_spa_redirect__');if(p){sessionStorage.removeItem('__getit_spa_redirect__');if(p.indexOf(${JSON.stringify(expectedPrefix)})===0){window.history.replaceState(null,'',p);}}}catch(e){}})();</script>`;
+  `<script>(function(){try{if(window.location.search||window.location.hash)return;var p=sessionStorage.getItem('__getit_spa_redirect__');if(p){sessionStorage.removeItem('__getit_spa_redirect__');if(p.indexOf(${JSON.stringify(expectedPrefix)})===0){window.history.replaceState(null,'',p);}}}catch(e){}})();</script>`;
 
 function injectSpaRestore(indexFile, expectedPrefix) {
   if (!fs.existsSync(indexFile)) return;
@@ -63,22 +63,30 @@ const fallbackHtml = `<!doctype html>
         var rootBase = ${JSON.stringify(basePath)};
         var appBase = ${JSON.stringify(appBase)};
         var partnerBase = ${JSON.stringify(partnerBase)};
+        var rootPrefix = rootBase.length > 1 ? rootBase.slice(0, -1) : rootBase;
         var appPrefix = appBase.slice(0, -1);
         var partnerPrefix = partnerBase.slice(0, -1);
         var target = rootBase;
+        var normalizedPath = path === rootPrefix ? rootBase : path;
         if (path === appPrefix || path.indexOf(appBase) === 0) {
           target = appBase;
+          normalizedPath = path === appPrefix ? appBase : path;
         } else if (path === partnerPrefix || path.indexOf(partnerBase) === 0) {
           target = partnerBase;
+          normalizedPath = path === partnerPrefix ? partnerBase : path;
         }
+        var suffix = (window.location.search || '') + (window.location.hash || '');
+        if (normalizedPath === target) {
+          window.location.replace(target + suffix);
+          return;
+        }
+        var saved = false;
         try {
-          sessionStorage.setItem(
-            '__getit_spa_redirect__',
-            path + window.location.search + window.location.hash
-          );
+          sessionStorage.setItem('__getit_spa_redirect__', normalizedPath + suffix);
+          saved = true;
         } catch (e) {}
         if (path !== target) {
-          window.location.replace(target);
+          window.location.replace(saved ? target : target + suffix);
         }
       })();
     </script>

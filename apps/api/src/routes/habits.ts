@@ -74,19 +74,23 @@ const updatePillarsSchema = z.object({
 });
 
 function incrementClubScore(db: DbClient, clubId: string | null, stepsDelta: number, pointsDelta: number): void {
-  if (!clubId || (stepsDelta <= 0 && pointsDelta <= 0)) return;
+  const safeSteps = Math.max(0, stepsDelta);
+  const safePoints = Math.max(0, pointsDelta);
+  if (!clubId || (safeSteps <= 0 && safePoints <= 0)) return;
   db.run(
     `UPDATE running_clubs SET weekly_steps = weekly_steps + ?, weekly_points = weekly_points + ? WHERE id = ?`,
-    [Math.max(0, stepsDelta), Math.max(0, pointsDelta), clubId]
+    [safeSteps, safePoints, clubId]
   );
 
-  // Also update active weekly battle if this club is participating
-  const battle = db.get<{ id: string; club_a_id: string; club_b_id: string }>(
-    `SELECT id, club_a_id, club_b_id FROM weekly_battles WHERE status = 'active' AND (club_a_id = ? OR club_b_id = ?)`,
-    [clubId, clubId]
+  // Also update active, non-expired weekly battles where this club participates
+  const battles = db.query<{ id: string; club_a_id: string; club_b_id: string }>(
+    `SELECT id, club_a_id, club_b_id
+     FROM weekly_battles
+     WHERE status = 'active' AND ends_at > ? AND (club_a_id = ? OR club_b_id = ?)`,
+    [new Date().toISOString(), clubId, clubId]
   );
-  if (battle) {
-    const scoreBoost = stepsDelta > 0 ? stepsDelta : pointsDelta * 10;
+  const scoreBoost = safeSteps + safePoints * 10;
+  for (const battle of battles) {
     if (battle.club_a_id === clubId) {
       db.run('UPDATE weekly_battles SET club_a_score = club_a_score + ? WHERE id = ?', [scoreBoost, battle.id]);
     } else {
@@ -106,8 +110,22 @@ export function createHabitsRouter(db: DbClient): Router {
       return;
     }
 
-    const user = serializeUser(userRow);
-    const todayIso = new Date().toISOString().slice(0, 10);
+    let activeRow = userRow;
+    const now = new Date();
+    const todayIso = now.toISOString().slice(0, 10);
+    const yesterdayIso = new Date(now.getTime() - 24 * 3600 * 1000).toISOString().slice(0, 10);
+    if (
+      Number(activeRow.streak_count) > 0 &&
+      activeRow.last_completed_date !== todayIso &&
+      activeRow.last_completed_date !== yesterdayIso &&
+      activeRow.last_freeze_date !== todayIso &&
+      activeRow.last_freeze_date !== yesterdayIso
+    ) {
+      db.run('UPDATE users SET streak_count = 0 WHERE id = ?', [activeRow.id]);
+      activeRow = db.get<DbUserRow>('SELECT * FROM users WHERE id = ?', [activeRow.id]) ?? activeRow;
+    }
+
+    const user = serializeUser(activeRow);
     ensureTodayHabitLogs(db, user.id, user.selectedPillars, user.pillarTargets, todayIso);
 
     const rows = db.query<DbHabitLogRow>(
@@ -159,7 +177,7 @@ export function createHabitsRouter(db: DbClient): Router {
       'SELECT * FROM daily_habit_logs WHERE user_id = ? AND date = ? AND pillar = ?',
       [user.id, todayIso, pillar]
     );
-    if (!logRow) {
+    if (!logRow || !user.selectedPillars.includes(pillar)) {
       res.status(400).json({ error: 'PILLAR_NOT_ACTIVE', message: `Pillar ${pillar} is not selected.` });
       return;
     }
@@ -256,7 +274,7 @@ export function createHabitsRouter(db: DbClient): Router {
       'SELECT * FROM daily_habit_logs WHERE user_id = ? AND date = ? AND pillar = ?',
       [user.id, todayIso, pillar]
     );
-    if (!logRow) {
+    if (!logRow || !user.selectedPillars.includes(pillar)) {
       res.status(400).json({ error: 'PILLAR_NOT_ACTIVE', message: `Pillar ${pillar} is not selected.` });
       return;
     }

@@ -49,5 +49,16 @@ jobs:
         run: npx expo export --platform web --output-dir dist
         env:
           EXPO_NO_TELEMETRY: '1'
+          EXPO_PUBLIC_BASE_URL: /Getit-/app
           EXPO_PUBLIC_SUPABASE_URL: https://example.supabase.co
           EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY: sb_publishable_ci_placeholder
+
+      - name: Assemble & Verify GitHub Pages Bundle
+        run: |
+          VITE_BASE_PATH=/Getit-/ VITE_GITHUB_PAGES=true npm run build:landing
+          VITE_BASE_PATH=/Getit-/partner/ npm run build:partner
+          node scripts/build-gh-pages.mjs
+          test -f _site/index.html
+          test -f _site/partner/index.html
+          test -f _site/app/index.html
+          test -f _site/404.html

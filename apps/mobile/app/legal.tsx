@@ -22,7 +22,9 @@ export default function LegalScreen() {
     if (router.canGoBack()) {
       router.back();
     } else {
-      router.replace(user ? '/(tabs)/profile' : '/(auth)/welcome');
+      router.replace(
+        user ? (user.onboardingCompleted ? '/(tabs)/profile' : '/(auth)/onboarding') : '/(auth)/welcome'
+      );
     }
   };
 

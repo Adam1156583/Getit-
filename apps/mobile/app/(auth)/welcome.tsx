@@ -13,7 +13,7 @@ import { COLORS } from '../../src/theme/tokens';
 
 export default function WelcomeScreen() {
   const router = useRouter();
-  const { login, user, token, loading } = useAuth();
+  const { login, user, token, loading, passwordRecoveryMode } = useAuth();
   const { lang, toggleLang, t } = useLanguage();
   const isDe = lang === 'de';
 
@@ -32,6 +32,10 @@ export default function WelcomeScreen() {
         </View>
       </SafeAreaView>
     );
+  }
+
+  if (passwordRecoveryMode) {
+    return <Redirect href="/(auth)/reset-password" />;
   }
 
   if (user && token) {

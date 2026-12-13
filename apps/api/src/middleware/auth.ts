@@ -37,6 +37,9 @@ export interface DbUserRow {
   longest_streak: number;
   streak_freezes_remaining: number;
   last_completed_date: string | null;
+  last_freeze_date?: string | null;
+  freezes_used_this_month?: number;
+  freezes_month?: string | null;
   points_balance: number;
   club_id: string | null;
   created_at: string;
@@ -64,6 +67,7 @@ export function serializeUser(row: DbUserRow): UserProfile {
     longestStreak: Number(row.longest_streak),
     streakFreezesRemaining: Number(row.streak_freezes_remaining),
     lastCompletedDate: row.last_completed_date,
+    lastFreezeDate: row.last_freeze_date ?? null,
     pointsBalance: Number(row.points_balance),
     clubId: row.club_id,
     createdAt: row.created_at,

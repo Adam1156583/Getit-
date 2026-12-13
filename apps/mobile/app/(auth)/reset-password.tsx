@@ -12,7 +12,7 @@ import { COLORS } from '../../src/theme/tokens';
 
 export default function ResetPasswordScreen() {
   const router = useRouter();
-  const { loading, token, user, updatePassword } = useAuth();
+  const { loading, token, user, updatePassword, clearPasswordRecoveryMode } = useAuth();
   const { lang } = useLanguage();
   const isDe = lang === 'de';
 
@@ -83,7 +83,10 @@ export default function ResetPasswordScreen() {
               </Text>
               <Button
                 title={isDe ? 'Zur Anmeldung' : 'Back to Sign In'}
-                onPress={() => router.replace('/(auth)/welcome')}
+                onPress={() => {
+                  clearPasswordRecoveryMode();
+                  router.replace('/(auth)/welcome');
+                }}
                 variant="dark"
               />
             </>

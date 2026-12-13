@@ -21,6 +21,9 @@ CREATE TABLE IF NOT EXISTS users (
   longest_streak INTEGER NOT NULL DEFAULT 0,
   streak_freezes_remaining INTEGER NOT NULL DEFAULT 1,
   last_completed_date TEXT,
+  last_freeze_date TEXT,
+  freezes_used_this_month INTEGER NOT NULL DEFAULT 0,
+  freezes_month TEXT,
   points_balance INTEGER NOT NULL DEFAULT 0,
   club_id TEXT,
   created_at TEXT NOT NULL
@@ -104,6 +107,15 @@ CREATE TABLE IF NOT EXISTS partners (
   category TEXT NOT NULL,
   commission_eur_per_redemption REAL NOT NULL DEFAULT 0,
   b2b_license_type TEXT NOT NULL DEFAULT 'none'
+);
+
+CREATE TABLE IF NOT EXISTS partner_members (
+  partner_id TEXT NOT NULL,
+  user_id TEXT NOT NULL,
+  member_role TEXT NOT NULL DEFAULT 'owner',
+  PRIMARY KEY (partner_id, user_id),
+  FOREIGN KEY (partner_id) REFERENCES partners(id) ON DELETE CASCADE,
+  FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
 );
 
 CREATE TABLE IF NOT EXISTS rewards (

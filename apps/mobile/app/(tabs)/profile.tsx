@@ -36,9 +36,38 @@ import { LimeBadge } from '../../src/components/LimeBadge';
 import { useAuth } from '../../src/context/AuthContext';
 import { useLanguage } from '../../src/context/LanguageContext';
 import { api } from '../../src/services/api';
-import { scheduleDailyHabitReminder } from '../../src/services/notifications';
+import {
+  checkOrRequestNotificationPermission,
+  scheduleDailyHabitReminder,
+} from '../../src/services/notifications';
 import { subscriptionService } from '../../src/services/subscriptionService';
 import { COLORS } from '../../src/theme/tokens';
+
+async function copyWebText(text: string): Promise<boolean> {
+  if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
+    try {
+      await navigator.clipboard.writeText(text);
+      return true;
+    } catch {
+      // Fall through to execCommand fallback
+    }
+  }
+  if (typeof document === 'undefined') return false;
+  try {
+    const textarea = document.createElement('textarea');
+    textarea.value = text;
+    textarea.setAttribute('readonly', '');
+    textarea.style.position = 'fixed';
+    textarea.style.opacity = '0';
+    document.body.appendChild(textarea);
+    textarea.select();
+    const ok = document.execCommand('copy');
+    document.body.removeChild(textarea);
+    return ok;
+  } catch {
+    return false;
+  }
+}
 
 function formatLedgerType(type: LedgerEntryType, isDe: boolean): string {
   switch (type) {
@@ -86,6 +115,8 @@ export default function ProfileScreen() {
   );
   const mountedRef = useRef(true);
   const loadSeqRef = useRef(0);
+  const activeUserIdRef = useRef<string | null>(user?.id ?? null);
+  activeUserIdRef.current = user?.id ?? null;
 
   const isBusy = busyAction !== null;
   const selectedPillarsKey = user?.selectedPillars.join(',') ?? '';
@@ -208,17 +239,18 @@ export default function ProfileScreen() {
   }
 
   const handleUseFreeze = async () => {
-    if (isBusy) return;
+    if (isBusy || !user?.id) return;
+    const reqUid = user.id;
     setBusyAction('freeze');
     setStatusMsg(null);
     setErrorMsg(null);
     try {
       const res = await api.useStreakFreeze();
-      if (!mountedRef.current) return;
+      if (!mountedRef.current || activeUserIdRef.current !== reqUid) return;
       setUser(res.user);
       setStatusMsg(isDe ? 'Streak-Schutz für heute aktiviert!' : 'Streak freeze activated for today!');
     } catch (e: unknown) {
-      if (mountedRef.current) {
+      if (mountedRef.current && activeUserIdRef.current === reqUid) {
         setErrorMsg(getErrorMessage(e, isDe ? 'Streak-Schutz fehlgeschlagen.' : 'Unable to use streak freeze'));
       }
     } finally {
@@ -227,13 +259,14 @@ export default function ProfileScreen() {
   };
 
   const handleSubscriptionChange = async (tier: SubscriptionTier) => {
-    if (isBusy || tier === user.tier) return;
+    if (isBusy || !user?.id || tier === user.tier) return;
+    const reqUid = user.id;
     setBusyAction('sub');
     setStatusMsg(null);
     setErrorMsg(null);
     try {
       const updatedUser = await subscriptionService.purchaseTier(tier);
-      if (!mountedRef.current) return;
+      if (!mountedRef.current || activeUserIdRef.current !== reqUid) return;
       setUser(updatedUser);
       setStatusMsg(
         tier === 'free'
@@ -245,7 +278,7 @@ export default function ProfileScreen() {
             : `Plan switched to ${TIER_CONFIG[tier].label} (${subscriptionService.providerName})`
       );
     } catch (e: unknown) {
-      if (mountedRef.current) {
+      if (mountedRef.current && activeUserIdRef.current === reqUid) {
         setErrorMsg(getErrorMessage(e, isDe ? 'Tarifwechsel fehlgeschlagen.' : 'Unable to switch subscription tier'));
       }
     } finally {
@@ -254,13 +287,14 @@ export default function ProfileScreen() {
   };
 
   const handleRestorePurchases = async () => {
-    if (isBusy) return;
+    if (isBusy || !user?.id) return;
+    const reqUid = user.id;
     setBusyAction('restore');
     setStatusMsg(null);
     setErrorMsg(null);
     try {
-      const restored = await subscriptionService.restorePurchases(user.id);
-      if (!mountedRef.current) return;
+      const restored = await subscriptionService.restorePurchases(reqUid);
+      if (!mountedRef.current || activeUserIdRef.current !== reqUid) return;
       setUser(restored);
       setStatusMsg(
         isDe
@@ -268,7 +302,7 @@ export default function ProfileScreen() {
           : `Purchases synced: Active plan is ${TIER_CONFIG[restored.tier].label}.`
       );
     } catch (e: unknown) {
-      if (mountedRef.current) {
+      if (mountedRef.current && activeUserIdRef.current === reqUid) {
         setErrorMsg(getErrorMessage(e, isDe ? 'Käufe konnten nicht synchronisiert werden.' : 'Unable to restore purchases'));
       }
     } finally {
@@ -277,13 +311,23 @@ export default function ProfileScreen() {
   };
 
   const handleSaveDisplayName = async () => {
-    if (isBusy) return;
+    if (isBusy || !user?.id) return;
+    const reqUid = user.id;
+    const trimmed = editDisplayName.trim();
+    if (trimmed.length < 2 || trimmed.length > 60) {
+      setErrorMsg(
+        isDe
+          ? 'Der Anzeigename muss zwischen 2 und 60 Zeichen lang sein.'
+          : 'Display name must be between 2 and 60 characters.'
+      );
+      return;
+    }
     setBusyAction('name');
     setStatusMsg(null);
     setErrorMsg(null);
     try {
-      const res = await api.updateDisplayName(editDisplayName);
-      if (!mountedRef.current) return;
+      const res = await api.updateDisplayName(trimmed);
+      if (!mountedRef.current || activeUserIdRef.current !== reqUid) return;
       setUser(res.user);
       setStatusMsg(
         isDe
@@ -291,7 +335,7 @@ export default function ProfileScreen() {
           : 'Display name updated (GDPR Art. 16 Rectification)!'
       );
     } catch (e: unknown) {
-      if (mountedRef.current) {
+      if (mountedRef.current && activeUserIdRef.current === reqUid) {
         setErrorMsg(getErrorMessage(e, isDe ? 'Anzeigename konnte nicht gespeichert werden.' : 'Unable to update display name'));
       }
     } finally {
@@ -323,28 +367,35 @@ export default function ProfileScreen() {
   };
 
   const handleReminderUpdate = async (enabled: boolean, timeHHMM: string) => {
-    if (isBusy) return;
+    if (isBusy || !user?.id) return;
+    const reqUid = user.id;
     setBusyAction('reminder');
     setStatusMsg(null);
     setErrorMsg(null);
     try {
-      let notif = { scheduled: false, message: '' };
       if (Platform.OS !== 'web' && enabled) {
-        notif = await scheduleDailyHabitReminder(true, timeHHMM, lang);
-        if (!notif.scheduled) {
-          if (mountedRef.current) setErrorMsg(notif.message);
+        const perm = await checkOrRequestNotificationPermission(lang);
+        if (!perm.granted) {
+          if (mountedRef.current && activeUserIdRef.current === reqUid) {
+            setErrorMsg(
+              perm.message ??
+                (isDe
+                  ? 'Benachrichtigungsberechtigung wurde nicht erteilt.'
+                  : 'Notification permission was not granted.')
+            );
+          }
           return;
         }
       }
-      const res = await api.updateReminderSettings(user.id, enabled, timeHHMM);
-      if (!mountedRef.current) return;
+      const res = await api.updateReminderSettings(reqUid, enabled, timeHHMM);
+      if (!mountedRef.current || activeUserIdRef.current !== reqUid) return;
       setUser(res.user);
-      if (Platform.OS === 'web' || !enabled) {
-        notif = await scheduleDailyHabitReminder(enabled, timeHHMM, lang);
+      const notif = await scheduleDailyHabitReminder(enabled, timeHHMM, lang);
+      if (mountedRef.current && activeUserIdRef.current === reqUid) {
+        setStatusMsg(notif.message);
       }
-      if (mountedRef.current) setStatusMsg(notif.message);
     } catch (e: unknown) {
-      if (mountedRef.current) {
+      if (mountedRef.current && activeUserIdRef.current === reqUid) {
         setErrorMsg(getErrorMessage(e, isDe ? 'Erinnerungen konnten nicht gespeichert werden.' : 'Unable to update reminder settings'));
       }
     } finally {
@@ -359,7 +410,8 @@ export default function ProfileScreen() {
   };
 
   const handleSaveHabitPreferences = async () => {
-    if (isBusy) return;
+    if (isBusy || !user?.id) return;
+    const reqUid = user.id;
     if (editPillars.length < MIN_SELECTED_PILLARS) {
       setErrorMsg(
         isDe
@@ -373,12 +425,12 @@ export default function ProfileScreen() {
     setErrorMsg(null);
     try {
       const res = await api.updateHabitPreferences(editPillars, editTargets);
-      if (!mountedRef.current) return;
+      if (!mountedRef.current || activeUserIdRef.current !== reqUid) return;
       setUser(res.user);
       loadLedger().catch(() => {});
       setStatusMsg(isDe ? 'Tagesziele gespeichert!' : 'Habit pillars & daily targets updated!');
     } catch (e: unknown) {
-      if (mountedRef.current) {
+      if (mountedRef.current && activeUserIdRef.current === reqUid) {
         setErrorMsg(getErrorMessage(e, isDe ? 'Ziele konnten nicht gespeichert werden.' : 'Unable to save habit preferences'));
       }
     } finally {
@@ -387,16 +439,17 @@ export default function ProfileScreen() {
   };
 
   const handleTogglePermission = async (pillar: keyof typeof user.healthPermissions, value: boolean) => {
-    if (isBusy) return;
+    if (isBusy || !user?.id) return;
+    const reqUid = user.id;
     setBusyAction(`perm:${pillar}`);
     setStatusMsg(null);
     setErrorMsg(null);
     try {
       const next = { ...user.healthPermissions, [pillar]: value };
-      const res = await api.updateGdprPermissions(user.id, next);
-      if (mountedRef.current) setUser(res.user);
+      const res = await api.updateGdprPermissions(reqUid, next);
+      if (mountedRef.current && activeUserIdRef.current === reqUid) setUser(res.user);
     } catch (e: unknown) {
-      if (mountedRef.current) {
+      if (mountedRef.current && activeUserIdRef.current === reqUid) {
         setErrorMsg(getErrorMessage(e, isDe ? 'Einwilligung konnte nicht geändert werden.' : 'Unable to update health permission'));
       }
     } finally {
@@ -435,14 +488,12 @@ export default function ProfileScreen() {
   };
 
   const handleCopyExportJson = async () => {
-    if (!exportFullJson || Platform.OS !== 'web' || typeof navigator === 'undefined' || !navigator.clipboard) {
-      return;
-    }
-    try {
-      await navigator.clipboard.writeText(exportFullJson);
+    if (!exportFullJson || Platform.OS !== 'web') return;
+    const copied = await copyWebText(exportFullJson);
+    if (copied) {
       setStatusMsg(isDe ? 'Vollständiger DSGVO-Export kopiert!' : 'Full GDPR JSON copied to clipboard!');
-    } catch (e: unknown) {
-      setErrorMsg(getErrorMessage(e, isDe ? 'Kopieren fehlgeschlagen.' : 'Clipboard copy failed'));
+    } else {
+      setErrorMsg(isDe ? 'Kopieren fehlgeschlagen. Bitte JSON herunterladen.' : 'Clipboard copy failed. Please use Download JSON.');
     }
   };
 
@@ -459,7 +510,8 @@ export default function ProfileScreen() {
   };
 
   const handleDelete = async () => {
-    if (isBusy) return;
+    if (isBusy || !user?.id) return;
+    const reqUid = user.id;
     setBusyAction('delete');
     setStatusMsg(null);
     setErrorMsg(null);
@@ -468,7 +520,7 @@ export default function ProfileScreen() {
       await logout();
       router.replace('/(auth)/welcome');
     } catch (e: unknown) {
-      if (mountedRef.current) {
+      if (mountedRef.current && activeUserIdRef.current === reqUid) {
         setErrorMsg(getErrorMessage(e, isDe ? 'Konto konnte nicht gelöscht werden.' : 'Unable to delete account'));
         setBusyAction(null);
       }
@@ -478,11 +530,10 @@ export default function ProfileScreen() {
   const handleShareOrCopyReferralCode = async () => {
     if (!referralCode) return;
     if (Platform.OS === 'web') {
-      if (typeof navigator === 'undefined' || !navigator.clipboard) return;
-      try {
-        await navigator.clipboard.writeText(referralCode);
+      const copied = await copyWebText(referralCode);
+      if (copied) {
         setStatusMsg(isDe ? 'Einladungscode kopiert!' : 'Referral code copied!');
-      } catch {
+      } else {
         setErrorMsg(isDe ? 'Kopieren fehlgeschlagen.' : 'Clipboard copy failed');
       }
       return;
@@ -499,7 +550,8 @@ export default function ProfileScreen() {
   };
 
   const handleApplyReferralCode = async () => {
-    if (isBusy) return;
+    if (isBusy || !user?.id) return;
+    const reqUid = user.id;
     const normalized = normalizeReferralCode(friendCodeInput);
     if (!isValidReferralCode(normalized)) {
       setErrorMsg(
@@ -514,17 +566,19 @@ export default function ProfileScreen() {
     setErrorMsg(null);
     try {
       const res = await api.applyReferralCode(normalized);
-      if (!mountedRef.current) return;
+      if (!mountedRef.current || activeUserIdRef.current !== reqUid) return;
       setUser(res.user);
       setFriendCodeInput('');
       await loadLedger();
-      setStatusMsg(
-        isDe
-          ? `+${res.bonusAwarded} Pkt Empfehlungsbonus erhalten (${res.referrerName})!`
-          : `+${res.bonusAwarded} pts referral bonus earned from ${res.referrerName}!`
-      );
+      if (mountedRef.current && activeUserIdRef.current === reqUid) {
+        setStatusMsg(
+          isDe
+            ? `+${res.bonusAwarded} Pkt Empfehlungsbonus erhalten (${res.referrerName})!`
+            : `+${res.bonusAwarded} pts referral bonus earned from ${res.referrerName}!`
+        );
+      }
     } catch (e: unknown) {
-      if (mountedRef.current) {
+      if (mountedRef.current && activeUserIdRef.current === reqUid) {
         setErrorMsg(getErrorMessage(e, isDe ? 'Code konnte nicht eingelöst werden.' : 'Unable to apply referral code'));
       }
     } finally {
@@ -577,7 +631,36 @@ export default function ProfileScreen() {
 
         {/* Streak & Freezes */}
         {(() => {
-          const protectedToday = user.lastCompletedDate === formatUtcDateKey();
+          const todayUtc = formatUtcDateKey();
+          const yesterdayUtc = formatUtcDateKey(new Date(Date.now() - 86_400_000));
+          const protectedToday =
+            user.lastCompletedDate === todayUtc || user.lastFreezeDate === todayUtc;
+          const hasProtectableStreak =
+            user.streakCount > 0 && user.lastCompletedDate === yesterdayUtc;
+          const freezeDisabled =
+            isBusy ||
+            protectedToday ||
+            !hasProtectableStreak ||
+            user.streakFreezesRemaining <= 0;
+          const freezeLabel = protectedToday
+            ? isDe
+              ? 'Heute bereits geschützt ✓'
+              : 'Today is already protected ✓'
+            : user.streakCount <= 0
+              ? isDe
+                ? 'Mindestens 1 Tag Serie erforderlich'
+                : 'Complete 1 habit day first'
+              : !hasProtectableStreak
+                ? isDe
+                  ? 'Serie bereits unterbrochen'
+                  : 'Streak already broken'
+                : user.streakFreezesRemaining <= 0
+                  ? isDe
+                    ? 'Keine Freezes mehr übrig'
+                    : 'No freezes remaining'
+                  : isDe
+                    ? 'Streak-Schutz heute nutzen'
+                    : 'Use Streak Freeze Today';
           return (
             <Card variant="dark" style={{ gap: 10 }}>
               <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
@@ -596,18 +679,10 @@ export default function ProfileScreen() {
                 />
               </View>
               <Button
-                title={
-                  protectedToday
-                    ? isDe
-                      ? 'Heute bereits geschützt ✓'
-                      : 'Today is already protected ✓'
-                    : isDe
-                      ? 'Streak-Schutz heute nutzen'
-                      : 'Use Streak Freeze Today'
-                }
+                title={freezeLabel}
                 onPress={handleUseFreeze}
                 loading={busyAction === 'freeze'}
-                disabled={isBusy || protectedToday || user.streakFreezesRemaining <= 0}
+                disabled={freezeDisabled}
                 variant="lime"
               />
             </Card>
@@ -1125,7 +1200,7 @@ export default function ProfileScreen() {
               >
                 {exportFullJson.slice(0, 1200)}
                 {exportFullJson.length > 1200
-                  ? `\n... (${exportFullJson.length.toLocaleString(isDe ? 'de-DE' : 'en-US')} bytes total)`
+                  ? `\n... (${exportFullJson.length.toLocaleString(isDe ? 'de-DE' : 'en-US')} ${isDe ? 'Zeichen gesamt' : 'chars total'})`
                   : ''}
               </Text>
               <View style={{ flexDirection: 'row', gap: 8, flexWrap: 'wrap' }}>

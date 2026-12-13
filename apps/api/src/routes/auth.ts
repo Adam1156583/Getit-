@@ -31,10 +31,10 @@ const registerSchema = z.object({
   gdprConsentAccepted: z.boolean(),
   healthPermissions: z
     .object({
-      movement: z.boolean().default(true),
-      nutrition: z.boolean().default(true),
-      sleep: z.boolean().default(true),
-      screen_time: z.boolean().default(true),
+      movement: z.boolean().default(false),
+      nutrition: z.boolean().default(false),
+      sleep: z.boolean().default(false),
+      screen_time: z.boolean().default(false),
     })
     .optional(),
 });
@@ -134,10 +134,10 @@ export function createAuthRouter(db: DbClient): Router {
     const id = `user-${crypto.randomUUID()}`;
     const now = new Date().toISOString();
     const perms = healthPermissions ?? {
-      movement: true,
-      nutrition: true,
-      sleep: true,
-      screen_time: true,
+      movement: false,
+      nutrition: false,
+      sleep: false,
+      screen_time: false,
     };
 
     db.run(

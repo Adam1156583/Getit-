@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { ActivityIndicator, Pressable, ScrollView, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Redirect, useLocalSearchParams, useRouter } from 'expo-router';
@@ -15,7 +15,7 @@ export default function VoucherDetailScreen() {
   const { id: rawId } = useLocalSearchParams<{ id?: string | string[] }>();
   const id = Array.isArray(rawId) ? rawId[0] : rawId;
   const router = useRouter();
-  const { loading: authLoading, token, user } = useAuth();
+  const { loading: authLoading, token, user, passwordRecoveryMode } = useAuth();
   const { lang } = useLanguage();
   const isDe = lang === 'de';
 
@@ -24,19 +24,23 @@ export default function VoucherDetailScreen() {
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [justRedeemed, setJustRedeemed] = useState(false);
 
-  const loadVoucher = useCallback(async () => {
-    if (!user?.id || !id) return;
-    setLoading(true);
-    setErrorMsg(null);
-    const res = await api.getMyVouchers(user.id);
-    const found = res.vouchers.find((v) => v.id === id) ?? null;
-    setVoucher(found);
-  }, [user?.id, id]);
-
   useEffect(() => {
     let cancelled = false;
     setJustRedeemed(false);
-    loadVoucher()
+    setVoucher(null);
+    setErrorMsg(null);
+    if (!user?.id || !id) {
+      setLoading(false);
+      return;
+    }
+    setLoading(true);
+    api
+      .getMyVouchers(user.id)
+      .then((res) => {
+        if (cancelled) return;
+        const found = res.vouchers.find((v) => v.id === id) ?? null;
+        setVoucher(found);
+      })
       .catch((err: unknown) => {
         if (!cancelled) {
           setErrorMsg(
@@ -54,7 +58,7 @@ export default function VoucherDetailScreen() {
       cancelled = true;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [loadVoucher]);
+  }, [user?.id, id]);
 
   useEffect(() => {
     if (!id || !user?.id) return;
@@ -108,8 +112,16 @@ export default function VoucherDetailScreen() {
     );
   }
 
+  if (passwordRecoveryMode) {
+    return <Redirect href="/(auth)/reset-password" />;
+  }
+
   if (!user || !token) {
     return <Redirect href="/(auth)/welcome" />;
+  }
+
+  if (!user.onboardingCompleted) {
+    return <Redirect href="/(auth)/onboarding" />;
   }
 
   return (

@@ -23,6 +23,8 @@ export function LegalModal({ tab, lang, onClose }: LegalModalProps) {
   useEffect(() => {
     if (!tab) return;
     const prevFocused = document.activeElement as HTMLElement | null;
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
     closeBtnRef.current?.focus();
 
     const onKeyDown = (e: KeyboardEvent) => {
@@ -37,6 +39,11 @@ export function LegalModal({ tab, lang, onClose }: LegalModalProps) {
         if (focusables.length === 0) return;
         const first = focusables[0];
         const last = focusables[focusables.length - 1];
+        if (!dialogRef.current.contains(document.activeElement)) {
+          e.preventDefault();
+          (e.shiftKey ? last : first).focus();
+          return;
+        }
         if (e.shiftKey && document.activeElement === first) {
           e.preventDefault();
           last.focus();
@@ -49,6 +56,7 @@ export function LegalModal({ tab, lang, onClose }: LegalModalProps) {
     window.addEventListener('keydown', onKeyDown);
     return () => {
       window.removeEventListener('keydown', onKeyDown);
+      document.body.style.overflow = prevOverflow;
       prevFocused?.focus?.();
     };
   }, [tab]);

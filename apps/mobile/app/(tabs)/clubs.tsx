@@ -59,6 +59,8 @@ export default function ClubsScreen() {
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const mountedRef = useRef(true);
   const reqSeqRef = useRef(0);
+  const activeUserIdRef = useRef<string | null>(user?.id ?? null);
+  activeUserIdRef.current = user?.id ?? null;
 
   useEffect(() => {
     mountedRef.current = true;
@@ -72,6 +74,14 @@ export default function ClubsScreen() {
     setClubs([]);
     setEvents([]);
     setBattles([]);
+    setCityFilter('all');
+    setShowCreate(false);
+    setShowCreateEvent(false);
+    setClubName('');
+    setInstitution('');
+    setDescription('');
+    setEventTitle('');
+    setEventLocation('');
     setErrorMsg(null);
   }, [user?.id]);
 
@@ -106,6 +116,12 @@ export default function ClubsScreen() {
     () => Array.from(new Set(clubs.map((c) => c.city))).sort(),
     [clubs]
   );
+
+  useEffect(() => {
+    if (cityFilter !== 'all' && !uniqueCities.includes(cityFilter)) {
+      setCityFilter('all');
+    }
+  }, [cityFilter, uniqueCities]);
 
   const visibleClubs = useMemo(() => {
     if (cityFilter === 'all') return clubs;
@@ -157,16 +173,17 @@ export default function ClubsScreen() {
   };
 
   const handleJoin = async (clubId: string) => {
-    if (busy) return;
+    if (busy || !user?.id) return;
+    const reqUid = user.id;
     setBusy(true);
     setErrorMsg(null);
     try {
-      const res = await api.joinClub(clubId, user.id);
-      if (!mountedRef.current) return;
+      const res = await api.joinClub(clubId, reqUid);
+      if (!mountedRef.current || activeUserIdRef.current !== reqUid) return;
       setUser(res.user);
       setClubs(res.clubs);
     } catch (err: unknown) {
-      if (mountedRef.current) {
+      if (mountedRef.current && activeUserIdRef.current === reqUid) {
         setErrorMsg(
           getErrorMessage(err, isDe ? 'Beitritt zum Club fehlgeschlagen.' : 'Unable to join running club')
         );
@@ -177,16 +194,17 @@ export default function ClubsScreen() {
   };
 
   const handleRsvp = async (eventId: string) => {
-    if (busy) return;
+    if (busy || !user?.id) return;
+    const reqUid = user.id;
     setBusy(true);
     setErrorMsg(null);
     try {
       const res = await api.toggleEventRsvp(eventId);
-      if (mountedRef.current) {
+      if (mountedRef.current && activeUserIdRef.current === reqUid) {
         setEvents((prev) => prev.map((e) => (e.id === eventId ? res.event : e)));
       }
     } catch (err: unknown) {
-      if (mountedRef.current) {
+      if (mountedRef.current && activeUserIdRef.current === reqUid) {
         setErrorMsg(
           getErrorMessage(err, isDe ? 'Zusage konnte nicht aktualisiert werden.' : 'Unable to update RSVP')
         );
@@ -197,12 +215,41 @@ export default function ClubsScreen() {
   };
 
   const handleCreateClub = async () => {
-    if (busy) return;
-    if (!clubName.trim() || !institution.trim() || !description.trim()) {
+    if (busy || !user?.id) return;
+    const reqUid = user.id;
+    const trimmedName = clubName.trim();
+    const trimmedCity = city.trim() || 'Germany';
+    const trimmedInstitution = institution.trim();
+    const trimmedDesc = description.trim();
+    if (trimmedName.length < 2 || trimmedName.length > 80) {
       setErrorMsg(
         isDe
-          ? 'Bitte Clubnamen, Hochschule/Schule und Beschreibung ausfüllen.'
-          : 'Please fill in club name, university/school, and description.'
+          ? 'Der Clubname muss zwischen 2 und 80 Zeichen lang sein.'
+          : 'Club name must be between 2 and 80 characters.'
+      );
+      return;
+    }
+    if (trimmedCity.length < 2 || trimmedCity.length > 80) {
+      setErrorMsg(
+        isDe
+          ? 'Die Stadt muss zwischen 2 und 80 Zeichen lang sein.'
+          : 'City must be between 2 and 80 characters.'
+      );
+      return;
+    }
+    if (trimmedInstitution.length < 2 || trimmedInstitution.length > 120) {
+      setErrorMsg(
+        isDe
+          ? 'Hochschule/Schule muss zwischen 2 und 120 Zeichen lang sein.'
+          : 'Institution must be between 2 and 120 characters.'
+      );
+      return;
+    }
+    if (trimmedDesc.length < 2 || trimmedDesc.length > 500) {
+      setErrorMsg(
+        isDe
+          ? 'Die Beschreibung muss zwischen 2 und 500 Zeichen lang sein.'
+          : 'Description must be between 2 and 500 characters.'
       );
       return;
     }
@@ -210,12 +257,12 @@ export default function ClubsScreen() {
     setErrorMsg(null);
     try {
       const res = await api.createClub({
-        name: clubName.trim(),
-        city: city.trim() || 'Germany',
-        institution: institution.trim(),
-        description: description.trim(),
+        name: trimmedName,
+        city: trimmedCity,
+        institution: trimmedInstitution,
+        description: trimmedDesc,
       });
-      if (!mountedRef.current) return;
+      if (!mountedRef.current || activeUserIdRef.current !== reqUid) return;
       setUser(res.user);
       setShowCreate(false);
       setClubName('');
@@ -223,7 +270,7 @@ export default function ClubsScreen() {
       setDescription('');
       await loadData();
     } catch (err: unknown) {
-      if (mountedRef.current) {
+      if (mountedRef.current && activeUserIdRef.current === reqUid) {
         setErrorMsg(
           getErrorMessage(err, isDe ? 'Laufclub konnte nicht erstellt werden.' : 'Unable to create running club')
         );
@@ -234,7 +281,8 @@ export default function ClubsScreen() {
   };
 
   const handleCreateEvent = async () => {
-    if (busy) return;
+    if (busy || !user?.id) return;
+    const reqUid = user.id;
     if (!user.clubId) {
       setErrorMsg(
         isDe
@@ -260,13 +308,13 @@ export default function ClubsScreen() {
         location: eventLocation.trim(),
         dateTime: computePresetDateIso(eventPreset),
       });
-      if (!mountedRef.current) return;
+      if (!mountedRef.current || activeUserIdRef.current !== reqUid) return;
       setEventTitle('');
       setEventLocation('');
       setShowCreateEvent(false);
       await loadData();
     } catch (err: unknown) {
-      if (mountedRef.current) {
+      if (mountedRef.current && activeUserIdRef.current === reqUid) {
         setErrorMsg(
           getErrorMessage(err, isDe ? 'Lauf-Termin konnte nicht erstellt werden.' : 'Unable to schedule run event')
         );
@@ -315,24 +363,28 @@ export default function ClubsScreen() {
             <TextInput
               value={clubName}
               onChangeText={setClubName}
+              maxLength={80}
               placeholder={isDe ? 'Clubname (z. B. Heidelberg Pacers)' : 'Club Name (e.g. Heidelberg Pacers)'}
               style={inputStyle}
             />
             <TextInput
               value={city}
               onChangeText={setCity}
+              maxLength={80}
               placeholder={isDe ? 'Stadt (z. B. München)' : 'City (e.g. Heidelberg)'}
               style={inputStyle}
             />
             <TextInput
               value={institution}
               onChangeText={setInstitution}
+              maxLength={120}
               placeholder={isDe ? 'Hochschule oder Schule' : 'University or School'}
               style={inputStyle}
             />
             <TextInput
               value={description}
               onChangeText={setDescription}
+              maxLength={500}
               placeholder={isDe ? 'Kurze Beschreibung eurer Läufe' : 'Short description of runs'}
               style={inputStyle}
             />

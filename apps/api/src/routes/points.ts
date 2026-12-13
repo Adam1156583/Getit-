@@ -62,7 +62,7 @@ export function createPointsRouter(db: DbClient): Router {
     }
 
     const todayIso = new Date().toISOString().slice(0, 10);
-    if (userRow.last_completed_date === todayIso) {
+    if (userRow.last_completed_date === todayIso || userRow.last_freeze_date === todayIso) {
       res.status(400).json({
         error: 'ALREADY_PROTECTED_TODAY',
         message: 'Today is already completed or protected by a streak freeze.',
@@ -89,7 +89,7 @@ export function createPointsRouter(db: DbClient): Router {
     const lastMs = new Date(`${userRow.last_completed_date}T00:00:00Z`).getTime();
     const todayMs = new Date(`${todayIso}T00:00:00Z`).getTime();
     const diffDays = Math.round((todayMs - lastMs) / (24 * 3600 * 1000));
-    if (diffDays > 1) {
+    if (!Number.isFinite(diffDays) || diffDays !== 1) {
       res.status(400).json({
         error: 'STREAK_ALREADY_BROKEN',
         message: 'A streak freeze can only protect an active streak from yesterday.',
@@ -97,12 +97,18 @@ export function createPointsRouter(db: DbClient): Router {
       return;
     }
 
+    const monthKey = todayIso.slice(0, 7);
+    const usedThisMonth =
+      (userRow.freezes_month === monthKey ? Math.max(0, Number(userRow.freezes_used_this_month ?? 0)) : 0) + 1;
+
     db.run(
       `UPDATE users
        SET streak_freezes_remaining = streak_freezes_remaining - 1,
-           last_completed_date = ?
+           last_freeze_date = ?,
+           freezes_used_this_month = ?,
+           freezes_month = ?
        WHERE id = ?`,
-      [todayIso, req.userId!]
+      [todayIso, usedThisMonth, monthKey, req.userId!]
     );
 
     const updated = db.get<DbUserRow>('SELECT * FROM users WHERE id = ?', [req.userId!]);
@@ -129,17 +135,16 @@ export function createPointsRouter(db: DbClient): Router {
     }
 
     const cfg = TIER_CONFIG[tier];
-    const currentFreezes = Number(userRow.streak_freezes_remaining);
-    const nextFreezes =
-      tier === 'free'
-        ? Math.min(currentFreezes, cfg.monthlyFreezes)
-        : userRow.tier === 'free'
-          ? Math.max(currentFreezes, cfg.monthlyFreezes)
-          : currentFreezes;
+    const monthKey = new Date().toISOString().slice(0, 7);
+    const usedThisMonth =
+      userRow.freezes_month === monthKey ? Math.max(0, Number(userRow.freezes_used_this_month ?? 0)) : 0;
+    const nextFreezes = Math.max(0, cfg.monthlyFreezes - usedThisMonth);
 
     db.run(
-      `UPDATE users SET tier = ?, ad_free = ?, streak_freezes_remaining = ? WHERE id = ?`,
-      [tier, cfg.adFree ? 1 : 0, nextFreezes, req.userId!]
+      `UPDATE users
+       SET tier = ?, ad_free = ?, streak_freezes_remaining = ?, freezes_used_this_month = ?, freezes_month = ?
+       WHERE id = ?`,
+      [tier, cfg.adFree ? 1 : 0, nextFreezes, usedThisMonth, monthKey, req.userId!]
     );
 
     const updated = db.get<DbUserRow>('SELECT * FROM users WHERE id = ?', [req.userId!]);

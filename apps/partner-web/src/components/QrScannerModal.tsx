@@ -47,6 +47,8 @@ export function QrScannerModal({ open, lang = 'en', onClose, onScan }: QrScanner
   useEffect(() => {
     if (!open) return;
     const prevFocused = document.activeElement as HTMLElement | null;
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
     closeBtnRef.current?.focus();
 
     const onKeyDown = (e: KeyboardEvent) => {
@@ -61,6 +63,11 @@ export function QrScannerModal({ open, lang = 'en', onClose, onScan }: QrScanner
         if (focusables.length === 0) return;
         const first = focusables[0];
         const last = focusables[focusables.length - 1];
+        if (!dialogRef.current.contains(document.activeElement)) {
+          e.preventDefault();
+          (e.shiftKey ? last : first).focus();
+          return;
+        }
         if (e.shiftKey && document.activeElement === first) {
           e.preventDefault();
           last.focus();
@@ -73,6 +80,7 @@ export function QrScannerModal({ open, lang = 'en', onClose, onScan }: QrScanner
     window.addEventListener('keydown', onKeyDown);
     return () => {
       window.removeEventListener('keydown', onKeyDown);
+      document.body.style.overflow = prevOverflow;
       prevFocused?.focus?.();
     };
   }, [open]);
@@ -88,47 +96,61 @@ export function QrScannerModal({ open, lang = 'en', onClose, onScan }: QrScanner
     let cancelled = false;
     let scanner: Html5Qrcode | null = null;
 
-    lifecycleRef.current = lifecycleRef.current.then(async () => {
-      if (cancelled || !activeRef.current) return;
-      const instance = new Html5Qrcode('getit-qr-reader');
-      scanner = instance;
-      try {
-        await instance.start(
-          { facingMode: 'environment' },
-          { fps: 10, qrbox: { width: 240, height: 240 } },
-          (decodedText) => {
-            if (cancelled || !activeRef.current) return;
-            cancelled = true;
-            activeRef.current = false;
-            lifecycleRef.current = lifecycleRef.current
-              .then(() => safeStopAndClear(instance))
-              .finally(() => {
-                onScanRef.current(decodedText);
-                onCloseRef.current();
-              });
-          },
-          () => {}
-        );
-        if (cancelled || !activeRef.current) {
-          await safeStopAndClear(instance);
-        }
-      } catch (err) {
-        await safeStopAndClear(instance);
+    lifecycleRef.current = lifecycleRef.current
+      .then(async () => {
         if (cancelled || !activeRef.current) return;
-        setCameraError(
-          err instanceof Error
-            ? err.message
-            : isDeRef.current
-              ? 'Kamerazugriff nicht verfügbar. Bitte Gutscheincode manuell eingeben.'
-              : 'Camera access unavailable. Enter the voucher code manually.'
-        );
-      }
-    });
+        let instance: Html5Qrcode | null = null;
+        try {
+          instance = new Html5Qrcode('getit-qr-reader');
+          scanner = instance;
+          await instance.start(
+            { facingMode: 'environment' },
+            { fps: 10, qrbox: { width: 240, height: 240 } },
+            (decodedText) => {
+              if (cancelled || !activeRef.current) return;
+              cancelled = true;
+              activeRef.current = false;
+              lifecycleRef.current = lifecycleRef.current
+                .then(() => safeStopAndClear(instance))
+                .catch(() => {})
+                .finally(() => {
+                  try {
+                    onScanRef.current(decodedText);
+                  } catch {
+                    // ignore callback error
+                  }
+                  try {
+                    onCloseRef.current();
+                  } catch {
+                    // ignore close callback error
+                  }
+                });
+            },
+            () => {}
+          );
+          if (cancelled || !activeRef.current) {
+            await safeStopAndClear(instance);
+          }
+        } catch (err) {
+          await safeStopAndClear(instance);
+          if (cancelled || !activeRef.current) return;
+          setCameraError(
+            err instanceof Error
+              ? err.message
+              : isDeRef.current
+                ? 'Kamerazugriff nicht verfügbar. Bitte Gutscheincode manuell eingeben.'
+                : 'Camera access unavailable. Enter the voucher code manually.'
+          );
+        }
+      })
+      .catch(() => {});
 
     return () => {
       cancelled = true;
       activeRef.current = false;
-      lifecycleRef.current = lifecycleRef.current.then(() => safeStopAndClear(scanner));
+      lifecycleRef.current = lifecycleRef.current
+        .then(() => safeStopAndClear(scanner))
+        .catch(() => {});
     };
   }, [open]);
 

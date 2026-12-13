@@ -313,6 +313,13 @@ export function seedDatabase(db: DbClient): void {
       ]
     );
 
+    for (const p of partners) {
+      db.run(
+        `INSERT OR IGNORE INTO partner_members (partner_id, user_id, member_role) VALUES (?, ?, 'owner')`,
+        [p.id, demoPartnerUserId]
+      );
+    }
+
     // Initial habit logs for Laura today
     const demoLogs = [
       { id: 'log-demo-mov', pillar: 'movement', target: 8000, current: 5400, maxSteps: 5400, unit: 'steps', source: 'mock_healthkit', completed: 0, pts: 0, items: '[]' },

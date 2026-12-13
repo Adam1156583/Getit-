@@ -29,7 +29,19 @@ export class DbClient {
 
     const client = new DbClient(db, resolved);
     client.exec(SCHEMA_SQL);
+    client.ensureColumn('users', 'role', "TEXT NOT NULL DEFAULT 'user'");
+    client.ensureColumn('users', 'last_freeze_date', 'TEXT');
+    client.ensureColumn('users', 'freezes_used_this_month', 'INTEGER NOT NULL DEFAULT 0');
+    client.ensureColumn('users', 'freezes_month', 'TEXT');
+    client.ensureColumn('daily_habit_logs', 'max_steps_credited', 'INTEGER NOT NULL DEFAULT 0');
     return client;
+  }
+
+  private ensureColumn(table: string, column: string, definition: string): void {
+    const cols = this.query<{ name: string }>(`PRAGMA table_info(${table})`);
+    if (!cols.some((c) => c.name === column)) {
+      this.exec(`ALTER TABLE ${table} ADD COLUMN ${column} ${definition}`);
+    }
   }
 
   exec(sql: string): void {

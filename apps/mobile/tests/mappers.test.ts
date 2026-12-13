@@ -22,6 +22,7 @@ describe('@getit/mobile data mappers', () => {
       longest_streak: 9,
       streak_freezes_remaining: 3,
       last_completed_date: '2026-12-12',
+      last_freeze_date: '2026-12-13',
       points_balance: 450,
       club_id: null,
       referral_code: 'GETIT-AB12CD',
@@ -44,6 +45,7 @@ describe('@getit/mobile data mappers', () => {
     expect(profile.consentVersion).toBe('2026-12-v1');
     expect(profile.healthDataConsentAt).toBe('2026-12-01T10:00:00Z');
     expect(profile.termsAcceptedAt).toBe('2026-12-01T10:00:00Z');
+    expect(profile.lastFreezeDate).toBe('2026-12-13');
     expect(profile.adFree).toBe(true);
   });
 

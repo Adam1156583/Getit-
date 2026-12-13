@@ -8,6 +8,7 @@ const corsHeaders = {
 };
 
 const COOLDOWN_MS = 15 * 60 * 1000;
+const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
 
 Deno.serve(async (req: Request) => {
   if (req.method === 'OPTIONS') {
@@ -43,7 +44,7 @@ Deno.serve(async (req: Request) => {
     const normalizedEmail = String(body?.email ?? '').trim().toLowerCase();
     const isDe = body?.lang === 'de';
 
-    if (!normalizedEmail || !normalizedEmail.includes('@')) {
+    if (!normalizedEmail || !EMAIL_REGEX.test(normalizedEmail)) {
       return new Response(JSON.stringify({ processed: true }), {
         status: 200,
         headers: { ...corsHeaders, 'Content-Type': 'application/json' },
@@ -63,8 +64,8 @@ Deno.serve(async (req: Request) => {
     const adminClient = createClient(supabaseUrl, serviceRoleKey);
     const { data: row, error: lookupErr } = await adminClient
       .from('waitlist_signups')
-      .select('id, email, confirmation_token, confirmed_at')
-      .ilike('email', normalizedEmail)
+      .select('id, email, confirmation_token, confirmed_at, doi_sent_at')
+      .eq('email', normalizedEmail)
       .is('confirmed_at', null)
       .maybeSingle();
 
@@ -83,6 +84,7 @@ Deno.serve(async (req: Request) => {
       });
     }
 
+    const previousDoiSentAt = row.doi_sent_at ?? null;
     const cutoffIso = new Date(Date.now() - COOLDOWN_MS).toISOString();
     const { data: claimed, error: claimErr } = await adminClient
       .from('waitlist_signups')
@@ -117,23 +119,40 @@ Deno.serve(async (req: Request) => {
       ? `<p>Hallo,</p><p>bitte bestätige mit einem Klick deine Eintragung auf der getit! Warteliste:</p><p><a href="${confirmUrl}">Wartelisten-Platz bestätigen</a></p><p>Falls du dich nicht eingetragen hast, kannst du diese E-Mail einfach ignorieren.</p>`
       : `<p>Hi,</p><p>please confirm your getit! EU Beta waitlist registration with one click:</p><p><a href="${confirmUrl}">Confirm my waitlist spot</a></p><p>If you did not request this, simply ignore this email.</p>`;
 
-    const resendRes = await fetch('https://api.resend.com/emails', {
-      method: 'POST',
-      headers: {
-        Authorization: `Bearer ${resendApiKey}`,
-        'Content-Type': 'application/json',
-      },
-      body: JSON.stringify({
-        from: 'getit! Beta <hello@getit.de>',
-        to: [claimed.email],
-        subject,
-        html,
-      }),
-    });
+    const revertCooldown = async () => {
+      const { error: revertErr } = await adminClient
+        .from('waitlist_signups')
+        .update({ doi_sent_at: previousDoiSentAt })
+        .eq('id', row.id);
+      if (revertErr) {
+        console.error('[waitlist-send-doi] cooldown revert warning:', revertErr.message);
+      }
+    };
 
-    if (!resendRes.ok) {
-      const errText = await resendRes.text().catch(() => '');
-      console.error('[waitlist-send-doi] resend failed:', resendRes.status, errText);
+    try {
+      const resendRes = await fetch('https://api.resend.com/emails', {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${resendApiKey}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          from: 'getit! Beta <hello@getit.de>',
+          to: [claimed.email],
+          subject,
+          html,
+        }),
+        signal: AbortSignal.timeout(10000),
+      });
+
+      if (!resendRes.ok) {
+        const errText = await resendRes.text().catch(() => '');
+        console.error('[waitlist-send-doi] resend failed:', resendRes.status, errText);
+        await revertCooldown();
+      }
+    } catch (fetchErr) {
+      console.error('[waitlist-send-doi] resend network error:', fetchErr);
+      await revertCooldown();
     }
 
     return new Response(JSON.stringify({ processed: true }), {

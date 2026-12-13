@@ -13,11 +13,36 @@ interface PartnerRow {
 
 interface PartnerOnboardingProps {
   lang: 'en' | 'de';
+  onToggleLang: () => void;
+  isAdmin?: boolean;
   onLinked: () => Promise<void> | void;
   onSignOut: () => void;
 }
 
-export function PartnerOnboarding({ lang, onLinked, onSignOut }: PartnerOnboardingProps) {
+const PARTNER_CATEGORY_LABELS: Record<'en' | 'de', Record<string, string>> = {
+  en: {
+    supermarket: 'Supermarket / Fresh Food',
+    drugstore: 'Drugstore',
+    sports_wellness: 'Sports & Wellness',
+    b2b_sponsor: 'B2B Sponsor (School / Employer)',
+    charity: 'Charity',
+  },
+  de: {
+    supermarket: 'Supermarkt / Frische Lebensmittel',
+    drugstore: 'Drogerie',
+    sports_wellness: 'Sport & Wellness',
+    b2b_sponsor: 'B2B Sponsor (Schule / Arbeitgeber)',
+    charity: 'Wohltätigkeit / Spenden',
+  },
+};
+
+export function PartnerOnboarding({
+  lang,
+  onToggleLang,
+  isAdmin = false,
+  onLinked,
+  onSignOut,
+}: PartnerOnboardingProps) {
   const isDe = lang === 'de';
   const [partners, setPartners] = useState<PartnerRow[]>([]);
   const [name, setName] = useState('');
@@ -29,6 +54,7 @@ export function PartnerOnboarding({ lang, onLinked, onSignOut }: PartnerOnboardi
   const [legalTab, setLegalTab] = useState<PartnerLegalTab>(null);
 
   useEffect(() => {
+    if (!isAdmin) return;
     supabase
       .from('partners')
       .select('id, name, category, commission_eur_per_redemption')
@@ -37,7 +63,7 @@ export function PartnerOnboarding({ lang, onLinked, onSignOut }: PartnerOnboardi
       .then(({ data }) => {
         if (data) setPartners(data);
       });
-  }, []);
+  }, [isAdmin]);
 
   const handleCreate = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -133,16 +159,26 @@ export function PartnerOnboarding({ lang, onLinked, onSignOut }: PartnerOnboardi
   return (
     <div className="min-h-screen bg-canvas p-6 flex items-center justify-center">
       <div className="w-full max-w-2xl space-y-6">
-        <div className="flex items-center justify-between">
+        <div className="flex items-center justify-between gap-3">
           <h1 className="text-2xl font-black text-dark">
             {isDe ? 'Unternehmen verknüpfen' : 'Connect Your Business'}
           </h1>
-          <button
-            onClick={onSignOut}
-            className="rounded-full border border-dark px-4 py-1.5 text-xs font-bold text-dark"
-          >
-            {isDe ? 'Abmelden' : 'Sign Out'}
-          </button>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={onToggleLang}
+              className="rounded-full bg-dark px-3 py-1.5 text-xs font-bold text-lime"
+            >
+              {lang.toUpperCase()}
+            </button>
+            <button
+              type="button"
+              onClick={onSignOut}
+              className="rounded-full border border-dark px-4 py-1.5 text-xs font-bold text-dark"
+            >
+              {isDe ? 'Abmelden' : 'Sign Out'}
+            </button>
+          </div>
         </div>
 
         {error && (
@@ -187,7 +223,7 @@ export function PartnerOnboarding({ lang, onLinked, onSignOut }: PartnerOnboardi
               </label>
               <input
                 type="number"
-                step="0.10"
+                step="0.01"
                 min="0"
                 max="500"
                 value={commission}
@@ -226,38 +262,42 @@ export function PartnerOnboarding({ lang, onLinked, onSignOut }: PartnerOnboardi
               </div>
             </form>
 
-            <div className="rounded-3xl bg-dark text-canvas p-6 space-y-4">
-              <div className="flex items-center gap-2 text-lime font-extrabold">
-                <Sparkles className="h-5 w-5" />
-                <span>{isDe ? 'Demo-Partner übernehmen' : 'Claim Seeded Partner (Demo)'}</span>
-              </div>
-              <p className="text-xs text-sage">
-                {isDe
-                  ? 'Für schnelle Tests: übernimm einen der deutschen Pilot-Partner, um Gutscheine aus der Mobile-App direkt zu scannen.'
-                  : 'For testing: link to a seeded German pilot partner to validate vouchers redeemed from the mobile app.'}
-              </p>
-              <div className="space-y-2 max-h-64 overflow-y-auto pr-1">
-                {partners.map((p) => (
-                  <button
-                    key={p.id}
-                    disabled={busy}
-                    onClick={() => handleClaimDemo(p.id)}
-                    className="w-full flex items-center justify-between rounded-2xl bg-[#1D2E23] px-4 py-3 text-left hover:bg-[#273E2F] disabled:opacity-50"
-                  >
-                    <div>
-                      <div className="text-sm font-bold text-canvas">{p.name}</div>
-                      <div className="text-[11px] text-sage">
-                        {p.category} • €{Number(p.commission_eur_per_redemption).toFixed(2)}/
-                        {isDe ? 'Einlösung' : 'redemption'}
+            {isAdmin && partners.length > 0 && (
+              <div className="rounded-3xl bg-dark text-canvas p-6 space-y-4">
+                <div className="flex items-center gap-2 text-lime font-extrabold">
+                  <Sparkles className="h-5 w-5" />
+                  <span>{isDe ? 'Demo-Partner übernehmen' : 'Claim Seeded Partner (Demo)'}</span>
+                </div>
+                <p className="text-xs text-sage">
+                  {isDe
+                    ? 'Für Admin-Tests: verknüpfe einen der deutschen Pilot-Partner mit deinem Admin-Konto.'
+                    : 'Admin testing: link a seeded German pilot partner to your admin account.'}
+                </p>
+                <div className="space-y-2 max-h-64 overflow-y-auto pr-1">
+                  {partners.map((p) => (
+                    <button
+                      type="button"
+                      key={p.id}
+                      disabled={busy}
+                      onClick={() => handleClaimDemo(p.id)}
+                      className="w-full flex items-center justify-between rounded-2xl bg-[#1D2E23] px-4 py-3 text-left hover:bg-[#273E2F] disabled:opacity-50"
+                    >
+                      <div>
+                        <div className="text-sm font-bold text-canvas">{p.name}</div>
+                        <div className="text-[11px] text-sage">
+                          {PARTNER_CATEGORY_LABELS[lang][p.category] ?? p.category} • €
+                          {Number(p.commission_eur_per_redemption).toFixed(2)}/
+                          {isDe ? 'Einlösung' : 'redemption'}
+                        </div>
                       </div>
-                    </div>
-                    <span className="rounded-full bg-lime px-3 py-1 text-[11px] font-extrabold text-dark">
-                      {isDe ? 'Auswählen' : 'Select'}
-                    </span>
-                  </button>
-                ))}
+                      <span className="rounded-full bg-lime px-3 py-1 text-[11px] font-extrabold text-dark">
+                        {isDe ? 'Auswählen' : 'Select'}
+                      </span>
+                    </button>
+                  ))}
+                </div>
               </div>
-            </div>
+            )}
           </div>
         </div>
 

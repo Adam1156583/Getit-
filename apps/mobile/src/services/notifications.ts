@@ -5,7 +5,7 @@ import { parseReminderTimeHHMM } from '@getit/shared';
 const ANDROID_REMINDER_CHANNEL_ID = 'daily-reminders';
 let handlerRegistered = false;
 
-function ensureNotificationSetup(lang: 'en' | 'de') {
+async function ensureNotificationSetup(lang: 'en' | 'de'): Promise<void> {
   if (Platform.OS === 'web') return;
   if (!handlerRegistered) {
     Notifications.setNotificationHandler({
@@ -20,11 +20,34 @@ function ensureNotificationSetup(lang: 'en' | 'de') {
     handlerRegistered = true;
   }
   if (Platform.OS === 'android') {
-    Notifications.setNotificationChannelAsync(ANDROID_REMINDER_CHANNEL_ID, {
+    await Notifications.setNotificationChannelAsync(ANDROID_REMINDER_CHANNEL_ID, {
       name: lang === 'de' ? 'Tägliche Erinnerungen' : 'Daily Habit Reminders',
       importance: Notifications.AndroidImportance.DEFAULT,
     }).catch(() => {});
   }
+}
+
+export async function checkOrRequestNotificationPermission(
+  lang: 'en' | 'de' = 'en'
+): Promise<{ granted: boolean; message?: string }> {
+  if (Platform.OS === 'web') return { granted: true };
+  await ensureNotificationSetup(lang);
+  const { status: existing } = await Notifications.getPermissionsAsync();
+  let finalStatus = existing;
+  if (existing !== 'granted') {
+    const req = await Notifications.requestPermissionsAsync();
+    finalStatus = req.status;
+  }
+  if (finalStatus !== 'granted') {
+    return {
+      granted: false,
+      message:
+        lang === 'de'
+          ? 'Benachrichtigungsberechtigung wurde nicht erteilt.'
+          : 'Notification permission was not granted.',
+    };
+  }
+  return { granted: true };
 }
 
 export async function scheduleDailyHabitReminder(
@@ -45,38 +68,34 @@ export async function scheduleDailyHabitReminder(
     };
   }
 
-  ensureNotificationSetup(lang);
-  await Notifications.cancelAllScheduledNotificationsAsync();
+  await ensureNotificationSetup(lang);
 
   if (!enabled) {
+    await Notifications.cancelAllScheduledNotificationsAsync();
     return {
       scheduled: false,
       message: lang === 'de' ? 'Tägliche Erinnerung deaktiviert.' : 'Daily reminder disabled.',
     };
   }
 
-  const { status: existing } = await Notifications.getPermissionsAsync();
-  let finalStatus = existing;
-  if (existing !== 'granted') {
-    const req = await Notifications.requestPermissionsAsync();
-    finalStatus = req.status;
-  }
-
-  if (finalStatus !== 'granted') {
+  const perm = await checkOrRequestNotificationPermission(lang);
+  if (!perm.granted) {
     return {
       scheduled: false,
       message:
-        lang === 'de'
+        perm.message ??
+        (lang === 'de'
           ? 'Benachrichtigungsberechtigung wurde nicht erteilt.'
-          : 'Notification permission was not granted.',
+          : 'Notification permission was not granted.'),
     };
   }
 
+  await Notifications.cancelAllScheduledNotificationsAsync();
   const { hour, minute } = parseReminderTimeHHMM(timeHHMM);
 
   await Notifications.scheduleNotificationAsync({
     content: {
-      title: 'getit! • Daily Habit Check-in',
+      title: lang === 'de' ? 'getit! • Tägliche Erinnerung' : 'getit! • Daily Habit Check-in',
       body:
         lang === 'de'
           ? 'Vergiss deine heutigen Gewohnheiten nicht — sichere dir deine Punkte & deinen Streak!'
