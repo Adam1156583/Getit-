@@ -236,6 +236,22 @@ export default function App() {
     <div className="min-h-screen bg-canvas text-dark">
       {/* Header */}
       <header className="sticky top-0 z-30 border-b border-border bg-canvas/90 backdrop-blur">
+        {import.meta.env.VITE_GITHUB_PAGES === 'true' && (
+          <div className="bg-dark text-canvas px-6 py-2 text-xs flex flex-wrap items-center justify-center gap-4 border-b border-[#2B4032]">
+            <span className="font-extrabold text-lime uppercase tracking-wide">
+              GitHub Pages Test Hub
+            </span>
+            <a href="/Getit-/" className="font-bold underline hover:text-lime">
+              Landing
+            </a>
+            <a href="/Getit-/app/" className="font-bold underline hover:text-lime">
+              Consumer Web App
+            </a>
+            <a href="/Getit-/partner/" className="font-bold underline hover:text-lime">
+              Partner &amp; B2B Portal
+            </a>
+          </div>
+        )}
         {doiStatus && (
           <div
             data-testid="doi-status-banner"

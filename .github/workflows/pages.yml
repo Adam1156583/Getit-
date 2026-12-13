@@ -1,0 +1,74 @@
+name: Deploy GitHub Pages Test Site
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'npm'
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Build shared package
+        run: npm run build:shared
+
+      - name: Build Landing Page (/Getit-/)
+        run: npm run build:landing
+        env:
+          VITE_BASE_PATH: /Getit-/
+          VITE_GITHUB_PAGES: 'true'
+
+      - name: Build Partner & B2B Portal (/Getit-/partner/)
+        run: npm run build:partner
+        env:
+          VITE_BASE_PATH: /Getit-/partner/
+
+      - name: Export Consumer Web App (/Getit-/app)
+        working-directory: apps/mobile
+        run: npx expo export --platform web --output-dir dist
+        env:
+          EXPO_NO_TELEMETRY: '1'
+          EXPO_PUBLIC_BASE_URL: /Getit-/app
+
+      - name: Assemble combined _site artifact
+        run: node scripts/build-gh-pages.mjs
+
+      - name: Setup Pages
+        uses: actions/configure-pages@v5
+
+      - name: Upload Pages artifact
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: _site
+
+  deploy:
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4

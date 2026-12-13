@@ -37,6 +37,9 @@ yarn-error.log*
 playwright-report/
 test-results/
 
+# GitHub Pages assembly
+_site/
+
 # OS / Editor
 .DS_Store
 Thumbs.db
