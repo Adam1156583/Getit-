@@ -14,20 +14,31 @@ export default function VerifyEmailScreen() {
   const { email } = useLocalSearchParams<{ email?: string }>();
   const router = useRouter();
   const { resendVerification } = useAuth();
-  const { t } = useLanguage();
+  const { lang, t } = useLanguage();
+  const isDe = lang === 'de';
 
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
 
   const handleResend = async () => {
     if (!email) return;
     setBusy(true);
     setMsg(null);
+    setError(null);
     try {
       await resendVerification(email);
-      setMsg('Confirmation email resent!');
+      setMsg(
+        isDe ? 'Bestätigungs-E-Mail erneut gesendet!' : 'Confirmation email resent!'
+      );
     } catch (e: unknown) {
-      setMsg(e instanceof Error ? e.message : 'Unable to resend email');
+      setError(
+        e instanceof Error
+          ? e.message
+          : isDe
+            ? 'E-Mail konnte nicht erneut gesendet werden.'
+            : 'Unable to resend email'
+      );
     } finally {
       setBusy(false);
     }
@@ -53,6 +64,12 @@ export default function VerifyEmailScreen() {
         {msg && (
           <View style={{ backgroundColor: '#EEF8DC', padding: 12, borderRadius: 14 }}>
             <Text style={{ color: COLORS.dark, fontWeight: '700', fontSize: 13 }}>{msg}</Text>
+          </View>
+        )}
+
+        {error && (
+          <View style={{ backgroundColor: '#FEE2E2', padding: 12, borderRadius: 14 }}>
+            <Text style={{ color: COLORS.danger, fontWeight: '700', fontSize: 13 }}>{error}</Text>
           </View>
         )}
 

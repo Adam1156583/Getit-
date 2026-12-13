@@ -12,6 +12,7 @@ import {
   PointsLedgerEntry,
   SubscriptionTier,
   TIER_CONFIG,
+  formatLocalDateKey,
   isValidReferralCode,
   normalizeReferralCode,
 } from '@getit/shared';
@@ -352,23 +353,36 @@ export default function ProfileScreen() {
         )}
 
         {/* Streak & Freezes */}
-        <Card variant="dark" style={{ gap: 10 }}>
-          <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
-            <View>
-              <Text style={{ color: COLORS.sage, fontSize: 12, fontWeight: '700' }}>STREAK PROTECTION</Text>
-              <Text style={{ color: COLORS.textOnDark, fontSize: 20, fontWeight: '900' }}>
-                {user.streakCount} days (best: {user.longestStreak})
-              </Text>
-            </View>
-            <LimeBadge label={`${user.streakFreezesRemaining} freezes left`} />
-          </View>
-          <Button
-            title="Use Streak Freeze Today"
-            onPress={handleUseFreeze}
-            disabled={busy || user.streakFreezesRemaining <= 0}
-            variant="lime"
-          />
-        </Card>
+        {(() => {
+          const protectedToday = user.lastCompletedDate === formatLocalDateKey();
+          return (
+            <Card variant="dark" style={{ gap: 10 }}>
+              <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
+                <View>
+                  <Text style={{ color: COLORS.sage, fontSize: 12, fontWeight: '700' }}>STREAK PROTECTION</Text>
+                  <Text style={{ color: COLORS.textOnDark, fontSize: 20, fontWeight: '900' }}>
+                    {user.streakCount} days (best: {user.longestStreak})
+                  </Text>
+                </View>
+                <LimeBadge label={`${user.streakFreezesRemaining} freezes left`} />
+              </View>
+              <Button
+                title={
+                  protectedToday
+                    ? lang === 'de'
+                      ? 'Heute bereits geschützt ✓'
+                      : 'Today is already protected ✓'
+                    : lang === 'de'
+                      ? 'Streak-Schutz heute nutzen'
+                      : 'Use Streak Freeze Today'
+                }
+                onPress={handleUseFreeze}
+                disabled={busy || protectedToday || user.streakFreezesRemaining <= 0}
+                variant="lime"
+              />
+            </Card>
+          );
+        })()}
 
         {/* Freemium vs Premium */}
         <Card style={{ gap: 12 }}>

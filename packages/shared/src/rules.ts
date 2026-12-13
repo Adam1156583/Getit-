@@ -234,3 +234,19 @@ export function getTimeOfDayGreeting(
   if (hour < 18) return lang === 'de' ? 'Guten Tag' : 'Good afternoon';
   return lang === 'de' ? 'Guten Abend' : 'Good evening';
 }
+
+/**
+ * Parses HH:MM reminder times strictly, preserving midnight hour 00 without falsy-zero bugs.
+ */
+export function parseReminderTimeHHMM(timeHHMM: string): { hour: number; minute: number } {
+  const match = /^(\d{1,2}):(\d{2})$/.exec((timeHHMM ?? '').trim());
+  if (!match) {
+    return { hour: 19, minute: 0 };
+  }
+  const hour = Number(match[1]);
+  const minute = Number(match[2]);
+  if (hour < 0 || hour > 23 || minute < 0 || minute > 59) {
+    return { hour: 19, minute: 0 };
+  }
+  return { hour, minute };
+}

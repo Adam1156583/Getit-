@@ -22,6 +22,7 @@ import {
   isHabitCompleted,
   isValidReferralCode,
   normalizeReferralCode,
+  parseReminderTimeHHMM,
   t,
 } from '../src';
 
@@ -255,5 +256,14 @@ describe('@getit/shared domain rules', () => {
     expect(getTimeOfDayGreeting('de', 14)).toBe('Guten Tag');
     expect(getTimeOfDayGreeting('en', 20)).toBe('Good evening');
     expect(getTimeOfDayGreeting('de', 20)).toBe('Guten Abend');
+  });
+
+  it('parses HH:MM reminder times cleanly including midnight 00:xx without falsy-zero bugs', () => {
+    expect(parseReminderTimeHHMM('00:00')).toEqual({ hour: 0, minute: 0 });
+    expect(parseReminderTimeHHMM('00:30')).toEqual({ hour: 0, minute: 30 });
+    expect(parseReminderTimeHHMM('08:05')).toEqual({ hour: 8, minute: 5 });
+    expect(parseReminderTimeHHMM('23:59')).toEqual({ hour: 23, minute: 59 });
+    expect(parseReminderTimeHHMM('99:99')).toEqual({ hour: 19, minute: 0 });
+    expect(parseReminderTimeHHMM('invalid')).toEqual({ hour: 19, minute: 0 });
   });
 });

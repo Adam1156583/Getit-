@@ -1,5 +1,6 @@
 import { Platform } from 'react-native';
 import * as Notifications from 'expo-notifications';
+import { parseReminderTimeHHMM } from '@getit/shared';
 
 export async function scheduleDailyHabitReminder(
   enabled: boolean,
@@ -45,9 +46,7 @@ export async function scheduleDailyHabitReminder(
     };
   }
 
-  const [hourStr, minStr] = timeHHMM.split(':');
-  const hour = Math.max(0, Math.min(23, Number(hourStr) || 19));
-  const minute = Math.max(0, Math.min(59, Number(minStr) || 0));
+  const { hour, minute } = parseReminderTimeHHMM(timeHHMM);
 
   await Notifications.scheduleNotificationAsync({
     content: {
