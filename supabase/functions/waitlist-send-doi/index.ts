@@ -7,6 +7,8 @@ const corsHeaders = {
   'Access-Control-Allow-Methods': 'POST, OPTIONS',
 };
 
+const COOLDOWN_MS = 15 * 60 * 1000;
+
 Deno.serve(async (req: Request) => {
   if (req.method === 'OPTIONS') {
     return new Response('ok', { headers: corsHeaders });
@@ -18,46 +20,95 @@ Deno.serve(async (req: Request) => {
     });
   }
 
+  const supabaseUrl = Deno.env.get('SUPABASE_URL') ?? '';
+  const serviceRoleKey = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') ?? '';
+  if (!supabaseUrl || !serviceRoleKey) {
+    return new Response(JSON.stringify({ error: 'Supabase configuration missing' }), {
+      status: 503,
+      headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+    });
+  }
+
+  let body: { email?: string; lang?: 'en' | 'de' };
   try {
-    const body = (await req.json()) as { email?: string; lang?: 'en' | 'de' };
+    body = (await req.json()) as { email?: string; lang?: 'en' | 'de' };
+  } catch {
+    return new Response(JSON.stringify({ error: 'Invalid JSON request body' }), {
+      status: 400,
+      headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+    });
+  }
+
+  try {
     const normalizedEmail = String(body?.email ?? '').trim().toLowerCase();
     const isDe = body?.lang === 'de';
 
     if (!normalizedEmail || !normalizedEmail.includes('@')) {
-      return new Response(JSON.stringify({ processed: true, emailSent: false }), {
+      return new Response(JSON.stringify({ processed: true }), {
         status: 200,
         headers: { ...corsHeaders, 'Content-Type': 'application/json' },
       });
     }
 
-    const supabaseUrl = Deno.env.get('SUPABASE_URL') ?? '';
-    const serviceRoleKey = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') ?? '';
     const resendApiKey = Deno.env.get('RESEND_API_KEY') ?? '';
     const publicLandingUrl = (Deno.env.get('PUBLIC_LANDING_URL') ?? 'https://getit.de').replace(/\/+$/, '');
 
-    if (!resendApiKey || !supabaseUrl || !serviceRoleKey) {
-      return new Response(JSON.stringify({ processed: true, emailSent: false }), {
+    if (!resendApiKey) {
+      return new Response(JSON.stringify({ processed: true }), {
         status: 200,
         headers: { ...corsHeaders, 'Content-Type': 'application/json' },
       });
     }
 
     const adminClient = createClient(supabaseUrl, serviceRoleKey);
-    const { data: row } = await adminClient
+    const { data: row, error: lookupErr } = await adminClient
       .from('waitlist_signups')
-      .select('email, confirmation_token, confirmed_at')
-      .eq('email', normalizedEmail)
+      .select('id, email, confirmation_token, confirmed_at')
+      .ilike('email', normalizedEmail)
       .is('confirmed_at', null)
       .maybeSingle();
 
-    if (!row?.confirmation_token) {
-      return new Response(JSON.stringify({ processed: true, emailSent: false }), {
+    if (lookupErr) {
+      console.error('[waitlist-send-doi] lookup error:', lookupErr.message);
+      return new Response(JSON.stringify({ processed: true }), {
         status: 200,
         headers: { ...corsHeaders, 'Content-Type': 'application/json' },
       });
     }
 
-    const confirmUrl = `${publicLandingUrl}/?confirm_waitlist=${row.confirmation_token}`;
+    if (!row?.id || !row?.confirmation_token) {
+      return new Response(JSON.stringify({ processed: true }), {
+        status: 200,
+        headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+      });
+    }
+
+    const cutoffIso = new Date(Date.now() - COOLDOWN_MS).toISOString();
+    const { data: claimed, error: claimErr } = await adminClient
+      .from('waitlist_signups')
+      .update({ doi_sent_at: new Date().toISOString() })
+      .eq('id', row.id)
+      .is('confirmed_at', null)
+      .or(`doi_sent_at.is.null,doi_sent_at.lt.${cutoffIso}`)
+      .select('email, confirmation_token')
+      .maybeSingle();
+
+    if (claimErr) {
+      console.error('[waitlist-send-doi] cooldown claim error:', claimErr.message);
+      return new Response(JSON.stringify({ processed: true }), {
+        status: 200,
+        headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+      });
+    }
+
+    if (!claimed?.confirmation_token) {
+      return new Response(JSON.stringify({ processed: true }), {
+        status: 200,
+        headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+      });
+    }
+
+    const confirmUrl = `${publicLandingUrl}/?confirm_waitlist=${encodeURIComponent(claimed.confirmation_token)}`;
     const subject = isDe
       ? 'Bitte bestätige deine getit! Beta-Warteliste (§ 7 UWG)'
       : 'Confirm your getit! EU Beta Waitlist spot (§ 7 UWG)';
@@ -74,18 +125,24 @@ Deno.serve(async (req: Request) => {
       },
       body: JSON.stringify({
         from: 'getit! Beta <hello@getit.de>',
-        to: [row.email],
+        to: [claimed.email],
         subject,
         html,
       }),
     });
 
-    return new Response(
-      JSON.stringify({ processed: true, emailSent: resendRes.ok }),
-      { status: 200, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
-    );
-  } catch {
-    return new Response(JSON.stringify({ processed: true, emailSent: false }), {
+    if (!resendRes.ok) {
+      const errText = await resendRes.text().catch(() => '');
+      console.error('[waitlist-send-doi] resend failed:', resendRes.status, errText);
+    }
+
+    return new Response(JSON.stringify({ processed: true }), {
+      status: 200,
+      headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+    });
+  } catch (err) {
+    console.error('[waitlist-send-doi] unexpected error:', err);
+    return new Response(JSON.stringify({ processed: true }), {
       status: 200,
       headers: { ...corsHeaders, 'Content-Type': 'application/json' },
     });

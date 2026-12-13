@@ -1,5 +1,5 @@
-import React, { useCallback, useMemo, useState } from 'react';
-import { Pressable, RefreshControl, ScrollView, Text, TextInput, View } from 'react-native';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { ActivityIndicator, Pressable, RefreshControl, ScrollView, Text, TextInput, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Redirect, useFocusEffect, useRouter } from 'expo-router';
 import {
@@ -9,6 +9,7 @@ import {
   RewardCategory,
   Voucher,
   VoucherStatus,
+  getErrorMessage,
 } from '@getit/shared';
 import { Button } from '../../src/components/Button';
 import { Card } from '../../src/components/Card';
@@ -28,8 +29,9 @@ const CATEGORIES: Array<RewardCategory | 'all'> = [
 
 export default function RewardsScreen() {
   const router = useRouter();
-  const { token, user, setUser } = useAuth();
+  const { loading: authLoading, token, user, setUser } = useAuth();
   const { lang, t } = useLanguage();
+  const isDe = lang === 'de';
 
   const [subTab, setSubTab] = useState<'marketplace' | 'vouchers'>('marketplace');
   const [category, setCategory] = useState<RewardCategory | 'all'>('all');
@@ -43,26 +45,51 @@ export default function RewardsScreen() {
   const [busyId, setBusyId] = useState<string | null>(null);
   const [feedback, setFeedback] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const mountedRef = useRef(true);
+  const reqSeqRef = useRef(0);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
+
+  useEffect(() => {
+    reqSeqRef.current++;
+    setRewards([]);
+    setVouchers([]);
+    setImpact(null);
+    setFeedback(null);
+    setErrorMsg(null);
+  }, [user?.id]);
 
   const loadAll = useCallback(async () => {
-    if (!user?.id) return;
+    if (!user?.id || !user.onboardingCompleted) return;
+    const seq = ++reqSeqRef.current;
     const [rewRes, vchRes, impRes] = await Promise.all([
       api.getRewards(category),
       api.getMyVouchers(user.id),
       api.getCommunityImpact(),
     ]);
+    if (!mountedRef.current || seq !== reqSeqRef.current) return;
     setRewards(rewRes.rewards);
     setVouchers(vchRes.vouchers);
     setImpact(impRes.impact);
     setErrorMsg(null);
-  }, [user?.id, category]);
+  }, [user?.id, user?.onboardingCompleted, category]);
 
   useFocusEffect(
     useCallback(() => {
+      if (!user?.id || !user.onboardingCompleted) return;
       loadAll().catch((err: unknown) => {
-        setErrorMsg(err instanceof Error ? err.message : 'Unable to load rewards');
+        if (mountedRef.current) {
+          setErrorMsg(
+            getErrorMessage(err, isDe ? 'Prämien konnten nicht geladen werden.' : 'Unable to load rewards')
+          );
+        }
       });
-    }, [loadAll])
+    }, [loadAll, user?.id, user?.onboardingCompleted, isDe])
   );
 
   const filteredRewards = useMemo(() => {
@@ -81,6 +108,16 @@ export default function RewardsScreen() {
     return vouchers.filter((v) => v.status === voucherFilter);
   }, [vouchers, voucherFilter]);
 
+  if (authLoading) {
+    return (
+      <SafeAreaView style={{ flex: 1, backgroundColor: COLORS.canvas }}>
+        <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center' }}>
+          <ActivityIndicator size="large" color={COLORS.lime} />
+        </View>
+      </SafeAreaView>
+    );
+  }
+
   if (!user || !token) {
     return <Redirect href="/(auth)/welcome" />;
   }
@@ -94,34 +131,50 @@ export default function RewardsScreen() {
     try {
       await loadAll();
     } catch (err: unknown) {
-      setErrorMsg(err instanceof Error ? err.message : 'Unable to refresh rewards');
+      if (mountedRef.current) {
+        setErrorMsg(
+          getErrorMessage(err, isDe ? 'Aktualisierung fehlgeschlagen.' : 'Unable to refresh rewards')
+        );
+      }
     } finally {
-      setRefreshing(false);
+      if (mountedRef.current) setRefreshing(false);
     }
   };
 
   const handleRedeem = async (reward: Reward) => {
+    if (busyId !== null) return;
     setBusyId(reward.id);
     setFeedback(null);
     setErrorMsg(null);
     try {
       const res = await api.redeemReward(reward.id);
+      if (!mountedRef.current) return;
       setUser(res.user);
-      await loadAll();
       if (res.donated) {
         setFeedback(
-          lang === 'de'
+          isDe
             ? `Danke! ${reward.pointsCost} Pkt an ${reward.partnerName} gespendet.`
             : `Thank you! Donated ${reward.pointsCost} pts to ${reward.partnerName}.`
         );
       } else if (res.voucher) {
         router.push(`/voucher/${res.voucher.id}`);
       }
+      loadAll().catch(() => {});
     } catch (e: unknown) {
-      setErrorMsg(e instanceof Error ? e.message : 'Unable to redeem reward');
+      if (mountedRef.current) {
+        setErrorMsg(
+          getErrorMessage(e, isDe ? 'Prämie konnte nicht eingelöst werden.' : 'Unable to redeem reward')
+        );
+      }
     } finally {
-      setBusyId(null);
+      if (mountedRef.current) setBusyId(null);
     }
+  };
+
+  const formatVoucherStatus = (status: VoucherStatus) => {
+    if (status === 'active') return isDe ? 'AKTIV' : 'ACTIVE';
+    if (status === 'redeemed') return isDe ? 'EINGELÖST' : 'REDEEMED';
+    return isDe ? 'ABGELAUFEN' : 'EXPIRED';
   };
 
   return (
@@ -132,7 +185,10 @@ export default function RewardsScreen() {
       >
         <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
           <Text style={{ fontSize: 24, fontWeight: '900', color: COLORS.dark }}>{t('tabRewards')}</Text>
-          <LimeBadge label={`${user.pointsBalance.toLocaleString()} pts`} variant="dark" />
+          <LimeBadge
+            label={`${user.pointsBalance.toLocaleString(isDe ? 'de-DE' : 'en-US')} ${isDe ? 'Pkt' : 'pts'}`}
+            variant="dark"
+          />
         </View>
 
         {/* Sub-tab switch */}
@@ -185,7 +241,9 @@ export default function RewardsScreen() {
               <Card variant="dark" style={{ gap: 8 }}>
                 <LimeBadge label={t('communityImpact')} />
                 <Text style={{ color: COLORS.textOnDark, fontSize: 15, fontWeight: '800' }}>
-                  {impact.freshFoodVouchersRedeemed} fresh-food vouchers • {impact.totalPointsDonated.toLocaleString()} pts donated (€{impact.estimatedCharityEur.toFixed(2)})
+                  {isDe
+                    ? `${impact.freshFoodVouchersRedeemed} Fresh-Food-Gutscheine • ${impact.totalPointsDonated.toLocaleString('de-DE')} Pkt gespendet (€${impact.estimatedCharityEur.toFixed(2)})`
+                    : `${impact.freshFoodVouchersRedeemed} fresh-food vouchers • ${impact.totalPointsDonated.toLocaleString('en-US')} pts donated (€${impact.estimatedCharityEur.toFixed(2)})`}
                 </Text>
               </Card>
             )}
@@ -195,7 +253,7 @@ export default function RewardsScreen() {
               <TextInput
                 value={searchQuery}
                 onChangeText={setSearchQuery}
-                placeholder={lang === 'de' ? 'Partner oder Rabatt suchen...' : 'Search partner or deal...'}
+                placeholder={isDe ? 'Partner oder Rabatt suchen...' : 'Search partner or deal...'}
                 style={{
                   flex: 1,
                   backgroundColor: COLORS.surface,
@@ -226,7 +284,7 @@ export default function RewardsScreen() {
                     fontSize: 12,
                   }}
                 >
-                  {lang === 'de' ? 'Einlösbar' : 'Affordable'}
+                  {isDe ? 'Einlösbar' : 'Affordable'}
                 </Text>
               </Pressable>
             </View>
@@ -259,44 +317,44 @@ export default function RewardsScreen() {
             {filteredRewards.length === 0 ? (
               <Card>
                 <Text style={{ fontSize: 13, color: COLORS.textSecondary }}>
-                  {lang === 'de'
+                  {isDe
                     ? 'Keine Prämien entsprechen deiner aktuellen Suche oder deinem Punktestand.'
                     : 'No rewards match your current filter or points balance.'}
                 </Text>
               </Card>
             ) : (
               filteredRewards.map((reward) => {
-              const affordable = user.pointsBalance >= reward.pointsCost;
-              const isDonation = reward.category === 'donation';
-              return (
-                <Card key={reward.id} style={{ gap: 10 }}>
-                  <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
-                    <LimeBadge label={reward.discountLabel} variant={isDonation ? 'dark' : 'lime'} />
-                    <Text style={{ fontSize: 14, fontWeight: '900', color: COLORS.dark }}>
-                      {reward.pointsCost} pts
-                    </Text>
-                  </View>
-                  <Text style={{ fontSize: 17, fontWeight: '800', color: COLORS.dark }}>{reward.title}</Text>
-                  <Text style={{ fontSize: 12, fontWeight: '700', color: COLORS.sage }}>{reward.partnerName}</Text>
-                  <Text style={{ fontSize: 13, color: COLORS.textSecondary }}>{reward.description}</Text>
+                const affordable = user.pointsBalance >= reward.pointsCost;
+                const isDonation = reward.category === 'donation';
+                return (
+                  <Card key={reward.id} style={{ gap: 10 }}>
+                    <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
+                      <LimeBadge label={reward.discountLabel} variant={isDonation ? 'dark' : 'lime'} />
+                      <Text style={{ fontSize: 14, fontWeight: '900', color: COLORS.dark }}>
+                        {reward.pointsCost} {isDe ? 'Pkt' : 'pts'}
+                      </Text>
+                    </View>
+                    <Text style={{ fontSize: 17, fontWeight: '800', color: COLORS.dark }}>{reward.title}</Text>
+                    <Text style={{ fontSize: 12, fontWeight: '700', color: COLORS.sage }}>{reward.partnerName}</Text>
+                    <Text style={{ fontSize: 13, color: COLORS.textSecondary }}>{reward.description}</Text>
 
-                  <Button
-                    title={
-                      !affordable
-                        ? lang === 'de'
-                          ? `Noch ${reward.pointsCost - user.pointsBalance} Pkt nötig`
-                          : `Need ${reward.pointsCost - user.pointsBalance} more pts`
-                        : isDonation
-                          ? t('donatePoints')
-                          : t('redeemNow')
-                    }
-                    onPress={() => handleRedeem(reward)}
-                    disabled={!affordable || busyId !== null}
-                    loading={busyId === reward.id}
-                    variant={isDonation ? 'dark' : 'lime'}
-                  />
-                </Card>
-              );
+                    <Button
+                      title={
+                        !affordable
+                          ? isDe
+                            ? `Noch ${reward.pointsCost - user.pointsBalance} Pkt nötig`
+                            : `Need ${reward.pointsCost - user.pointsBalance} more pts`
+                          : isDonation
+                            ? t('donatePoints')
+                            : t('redeemNow')
+                      }
+                      onPress={() => handleRedeem(reward)}
+                      disabled={!affordable || busyId !== null}
+                      loading={busyId === reward.id}
+                      variant={isDonation ? 'dark' : 'lime'}
+                    />
+                  </Card>
+                );
               })
             )}
           </>
@@ -332,7 +390,7 @@ export default function RewardsScreen() {
                         fontSize: 12,
                       }}
                     >
-                      {lang === 'de' ? opt.de : opt.en}
+                      {isDe ? opt.de : opt.en}
                     </Text>
                   </Pressable>
                 );
@@ -343,10 +401,10 @@ export default function RewardsScreen() {
               <Card>
                 <Text style={{ fontSize: 14, color: COLORS.textSecondary }}>
                   {vouchers.length === 0
-                    ? lang === 'de'
+                    ? isDe
                       ? 'Noch keine Gutscheine. Löse Punkte im Marktplatz ein, um deinen ersten QR-Code zu erstellen!'
                       : 'No vouchers yet. Redeem points in the Marketplace to generate your first QR code!'
-                    : lang === 'de'
+                    : isDe
                       ? 'Keine Gutscheine mit diesem Status.'
                       : 'No vouchers with this status.'}
                 </Text>
@@ -358,7 +416,7 @@ export default function RewardsScreen() {
                     <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
                       <LimeBadge label={v.discountLabel} variant="dark" />
                       <LimeBadge
-                        label={v.status.toUpperCase()}
+                        label={formatVoucherStatus(v.status)}
                         variant={v.status === 'active' ? 'lime' : 'muted'}
                       />
                     </View>
@@ -367,7 +425,9 @@ export default function RewardsScreen() {
                       {v.partnerName} • Code: {v.code}
                     </Text>
                     <Text style={{ fontSize: 12, fontWeight: '700', color: COLORS.dark, marginTop: 4 }}>
-                      Tap to open QR code & countdown timer →
+                      {isDe
+                        ? 'Tippen, um QR-Code & Countdown zu öffnen →'
+                        : 'Tap to open QR code & countdown timer →'}
                     </Text>
                   </Card>
                 </Pressable>

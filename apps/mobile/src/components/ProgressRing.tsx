@@ -20,7 +20,8 @@ export function ProgressRing({
   color = COLORS.lime,
   trackColor = '#E5E9E2',
 }: ProgressRingProps) {
-  const clamped = Math.max(0, Math.min(1, progress));
+  const safeProgress = Number.isFinite(progress) ? progress : 0;
+  const clamped = Math.max(0, Math.min(1, safeProgress));
   const radius = (size - strokeWidth) / 2;
   const circumference = 2 * Math.PI * radius;
   const strokeDashoffset = circumference * (1 - clamped);

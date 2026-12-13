@@ -65,8 +65,9 @@ export function filterRedemptionHistory(
 /**
  * Neutralizes leading formula-injection triggers (=, +, -, @, tab, CR) before RFC 4180 CSV quoting.
  */
-function sanitizeCsvCell(val: string): string {
-  const safe = /^[ \t]*[=+\-@\t\r]/.test(val) ? `'${val}` : val;
+function sanitizeCsvCell(val: unknown): string {
+  const str = String(val ?? '');
+  const safe = /^[\s\uFEFF]*[=+\-@]|^[\t\r\n]/.test(str) ? `'${str}` : str;
   return `"${safe.replace(/"/g, '""')}"`;
 }
 
@@ -80,7 +81,7 @@ export function buildRedemptionsCsv(history: RedemptionHistoryItem[]): string {
     sanitizeCsvCell(item.rewardTitle),
     sanitizeCsvCell(item.partnerName),
     sanitizeCsvCell(item.discountLabel),
-    item.redeemedAt ?? '',
+    sanitizeCsvCell(item.redeemedAt ?? ''),
     Number(item.commissionRecordedEur ?? 0).toFixed(2),
   ]);
   return '\uFEFF' + [header.join(','), ...rows.map((r) => r.join(','))].join('\n');
@@ -93,7 +94,8 @@ export function calculateB2bEstimate(
   plan: 'school' | 'employer',
   seats: number
 ): { monthlyEur: number; annualEur: number; estimatedHabitsPerMonth: number } {
-  const cleanSeats = Math.max(0, Math.round(seats));
+  const safeSeats = Number.isFinite(seats) ? seats : 0;
+  const cleanSeats = Math.max(0, Math.round(safeSeats));
   const rate = plan === 'school' ? 1 : 2;
   return {
     monthlyEur: cleanSeats * rate,

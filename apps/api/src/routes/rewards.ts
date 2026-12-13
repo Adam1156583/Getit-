@@ -129,24 +129,35 @@ export function createRewardsRouter(db: DbClient): Router {
       ]);
 
       if (!isDonation) {
-        voucherId = `vch-${crypto.randomUUID().slice(0, 8)}`;
-        const code = generateVoucherCode(rewardRow.category as RewardCategory);
         const now = new Date();
         const expiresAt = new Date(
           now.getTime() + Math.max(1, Number(rewardRow.expiry_hours)) * 3600 * 1000
         ).toISOString();
-        const qrPayload = JSON.stringify({
-          app: 'getit!',
-          code,
-          rewardId: rewardRow.id,
-          partner: rewardRow.partner_name,
-        });
 
-        db.run(
-          `INSERT INTO vouchers (id, user_id, reward_id, code, qr_payload, status, expires_at, redeemed_at, commission_recorded_eur, created_at)
-           VALUES (?, ?, ?, ?, ?, 'active', ?, NULL, 0, ?)`,
-          [voucherId, userRow.id, rewardRow.id, code, qrPayload, expiresAt, now.toISOString()]
-        );
+        for (let attempt = 0; attempt < 5; attempt++) {
+          voucherId = `vch-${crypto.randomUUID()}`;
+          const code = generateVoucherCode(rewardRow.category as RewardCategory);
+          const qrPayload = JSON.stringify({
+            app: 'getit!',
+            code,
+            rewardId: rewardRow.id,
+            partner: rewardRow.partner_name,
+          });
+          try {
+            db.run(
+              `INSERT INTO vouchers (id, user_id, reward_id, code, qr_payload, status, expires_at, redeemed_at, commission_recorded_eur, created_at)
+               VALUES (?, ?, ?, ?, ?, 'active', ?, NULL, 0, ?)`,
+              [voucherId, userRow.id, rewardRow.id, code, qrPayload, expiresAt, now.toISOString()]
+            );
+            break;
+          } catch (err) {
+            const isUnique =
+              err instanceof Error && err.message.toLowerCase().includes('unique');
+            if (!isUnique || attempt === 4) {
+              throw err;
+            }
+          }
+        }
       }
     });
 
@@ -190,7 +201,7 @@ export function createRewardsRouter(db: DbClient): Router {
       `SELECT COUNT(*) AS count
        FROM vouchers v
        JOIN rewards r ON r.id = v.reward_id
-       WHERE r.category = 'fresh_food'`
+       WHERE r.category = 'fresh_food' AND v.status = 'redeemed'`
     );
     const donatedRow = db.get<{ total: number | null }>(
       `SELECT SUM(ABS(delta)) AS total FROM points_ledger WHERE type = 'charity_donation'`

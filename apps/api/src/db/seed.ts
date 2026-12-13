@@ -26,6 +26,7 @@ export function seedDatabase(db: DbClient): void {
   const now = new Date();
   const isoNow = now.toISOString();
   const today = isoNow.slice(0, 10);
+  const yesterday = new Date(now.getTime() - 24 * 3600 * 1000).toISOString().slice(0, 10);
   const nextWeek = new Date(now.getTime() + 5 * 24 * 3600 * 1000).toISOString();
   const tomorrow = new Date(now.getTime() + 24 * 3600 * 1000).toISOString();
   const inThreeDays = new Date(now.getTime() + 72 * 3600 * 1000).toISOString();
@@ -267,10 +268,10 @@ export function seedDatabase(db: DbClient): void {
     db.run(
       `INSERT INTO users (
         id, email, password_hash, display_name, date_of_birth, age_verified_16_plus,
-        gdpr_consent_at, eu_region, health_permissions_json, selected_pillars_json,
+        gdpr_consent_at, eu_region, role, health_permissions_json, selected_pillars_json,
         pillar_targets_json, onboarding_completed, tier, ad_free, streak_count,
         longest_streak, streak_freezes_remaining, last_completed_date, points_balance, club_id, created_at
-      ) VALUES (?, ?, ?, ?, ?, 1, ?, ?, ?, ?, ?, 1, 'free', 0, 5, 9, 1, ?, 1240, 'club-lmu', ?)`,
+      ) VALUES (?, ?, ?, ?, ?, 1, ?, ?, 'user', ?, ?, ?, 1, 'free', 0, 5, 9, 1, ?, 1240, 'club-lmu', ?)`,
       [
         demoUserId,
         'laura@getit.de',
@@ -282,24 +283,49 @@ export function seedDatabase(db: DbClient): void {
         JSON.stringify({ movement: true, nutrition: true, sleep: true, screen_time: true }),
         JSON.stringify(['movement', 'nutrition', 'sleep', 'screen_time']),
         JSON.stringify(DEFAULT_PILLAR_TARGETS),
-        today,
+        yesterday,
+        isoNow,
+      ]
+    );
+
+    // 7b. Demo Partner User
+    const demoPartnerUserId = 'user-demo-partner';
+    const partnerPasswordHash = hashPassword('partner2026');
+    db.run(
+      `INSERT INTO users (
+        id, email, password_hash, display_name, date_of_birth, age_verified_16_plus,
+        gdpr_consent_at, eu_region, role, health_permissions_json, selected_pillars_json,
+        pillar_targets_json, onboarding_completed, tier, ad_free, streak_count,
+        longest_streak, streak_freezes_remaining, last_completed_date, points_balance, club_id, created_at
+      ) VALUES (?, ?, ?, ?, ?, 1, ?, ?, 'partner', ?, ?, ?, 1, 'free', 0, 0, 0, 1, NULL, 0, NULL, ?)`,
+      [
+        demoPartnerUserId,
+        'partner@getit.de',
+        partnerPasswordHash,
+        'FrischeMarkt Partner',
+        '1990-03-10',
+        isoNow,
+        EU_STORAGE_REGION,
+        JSON.stringify({ movement: false, nutrition: false, sleep: false, screen_time: false }),
+        JSON.stringify(['movement', 'nutrition']),
+        JSON.stringify(DEFAULT_PILLAR_TARGETS),
         isoNow,
       ]
     );
 
     // Initial habit logs for Laura today
     const demoLogs = [
-      { id: 'log-demo-mov', pillar: 'movement', target: 8000, current: 5400, unit: 'steps', source: 'mock_healthkit', completed: 0, pts: 0, items: '[]' },
-      { id: 'log-demo-nut', pillar: 'nutrition', target: 3, current: 2, unit: 'checks', source: 'manual', completed: 0, pts: 0, items: JSON.stringify(['fresh_fruit', 'hydration']) },
-      { id: 'log-demo-slp', pillar: 'sleep', target: 7.5, current: 7.5, unit: 'hrs', source: 'mock_healthkit', completed: 1, pts: 40, items: '[]' },
-      { id: 'log-demo-scr', pillar: 'screen_time', target: 180, current: 145, unit: 'min', source: 'mock_healthkit', completed: 0, pts: 0, items: '[]' },
+      { id: 'log-demo-mov', pillar: 'movement', target: 8000, current: 5400, maxSteps: 5400, unit: 'steps', source: 'mock_healthkit', completed: 0, pts: 0, items: '[]' },
+      { id: 'log-demo-nut', pillar: 'nutrition', target: 3, current: 2, maxSteps: 0, unit: 'checks', source: 'manual', completed: 0, pts: 0, items: JSON.stringify(['fresh_fruit', 'hydration']) },
+      { id: 'log-demo-slp', pillar: 'sleep', target: 7.5, current: 7.5, maxSteps: 0, unit: 'hrs', source: 'mock_healthkit', completed: 1, pts: 40, items: '[]' },
+      { id: 'log-demo-scr', pillar: 'screen_time', target: 180, current: 145, maxSteps: 0, unit: 'min', source: 'mock_healthkit', completed: 0, pts: 0, items: '[]' },
     ];
 
     for (const l of demoLogs) {
       db.run(
-        `INSERT INTO daily_habit_logs (id, user_id, date, pillar, target_value, current_value, unit, source, completed, points_awarded, checked_items_json, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-        [l.id, demoUserId, today, l.pillar, l.target, l.current, l.unit, l.source, l.completed, l.pts, l.items, isoNow]
+        `INSERT INTO daily_habit_logs (id, user_id, date, pillar, target_value, current_value, unit, source, completed, points_awarded, max_steps_credited, checked_items_json, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        [l.id, demoUserId, today, l.pillar, l.target, l.current, l.unit, l.source, l.completed, l.pts, l.maxSteps, l.items, isoNow]
       );
     }
 

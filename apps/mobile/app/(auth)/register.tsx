@@ -3,7 +3,7 @@ import { Pressable, ScrollView, Switch, Text, TextInput, View } from 'react-nati
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
-import { ALL_PILLARS, HealthPermissions, LEGAL_POLICY_VERSION, PILLAR_LABELS, isAtLeast16 } from '@getit/shared';
+import { ALL_PILLARS, HealthPermissions, LEGAL_POLICY_VERSION, PILLAR_LABELS, getErrorMessage, isAtLeast16 } from '@getit/shared';
 import { BrandLogo } from '../../src/components/BrandLogo';
 import { Button } from '../../src/components/Button';
 import { Card } from '../../src/components/Card';
@@ -20,7 +20,7 @@ export default function RegisterScreen() {
   const [displayName, setDisplayName] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
-  const [dateOfBirth, setDateOfBirth] = useState('2007-06-15');
+  const [dateOfBirth, setDateOfBirth] = useState('');
   const [gdprConsent, setGdprConsent] = useState(false);
   const [healthDataConsent, setHealthDataConsent] = useState(false);
   const [termsAccepted, setTermsAccepted] = useState(false);
@@ -67,7 +67,11 @@ export default function RegisterScreen() {
       return;
     }
     if (!email.trim() || password.length < 6) {
-      setError('Please enter a valid email and a password of at least 6 characters.');
+      setError(
+        lang === 'de'
+          ? 'Bitte gib eine gültige E-Mail-Adresse und ein Passwort mit mindestens 6 Zeichen ein.'
+          : 'Please enter a valid email and a password of at least 6 characters.'
+      );
       return;
     }
     setBusy(true);
@@ -89,7 +93,9 @@ export default function RegisterScreen() {
         router.replace('/(auth)/onboarding');
       }
     } catch (e: unknown) {
-      setError(e instanceof Error ? e.message : 'Registration failed');
+      setError(
+        getErrorMessage(e, lang === 'de' ? 'Registrierung fehlgeschlagen.' : 'Registration failed')
+      );
     } finally {
       setBusy(false);
     }
@@ -124,7 +130,7 @@ export default function RegisterScreen() {
           <TextInput
             value={displayName}
             onChangeText={setDisplayName}
-            placeholder="e.g. Max Mustermann"
+            placeholder={lang === 'de' ? 'z. B. Max Mustermann' : 'e.g. Max Mustermann'}
             style={inputStyle}
           />
 
@@ -142,7 +148,7 @@ export default function RegisterScreen() {
           <TextInput
             value={password}
             onChangeText={setPassword}
-            placeholder="Min. 6 characters"
+            placeholder={lang === 'de' ? 'Mind. 6 Zeichen' : 'Min. 6 characters'}
             secureTextEntry
             style={inputStyle}
           />
@@ -151,17 +157,26 @@ export default function RegisterScreen() {
         <Card style={{ gap: 10 }}>
           <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
             <Text style={{ fontSize: 15, fontWeight: '800', color: COLORS.dark }}>{t('ageGateTitle')}</Text>
-            <LimeBadge label={dobValid16Plus ? '16+ OK' : '< 16'} variant={dobValid16Plus ? 'lime' : 'dark'} />
+            <LimeBadge
+              label={
+                dobValid16Plus
+                  ? '16+ OK'
+                  : dateOfBirth.trim().length > 0
+                    ? '< 16'
+                    : '16+'
+              }
+              variant={dobValid16Plus ? 'lime' : 'dark'}
+            />
           </View>
           <Text style={{ fontSize: 12, color: COLORS.textSecondary }}>{t('ageGateHint')}</Text>
           <Text style={labelStyle}>{t('dateOfBirth')}</Text>
           <TextInput
             value={dateOfBirth}
             onChangeText={setDateOfBirth}
-            placeholder="YYYY-MM-DD"
+            placeholder={lang === 'de' ? 'JJJJ-MM-TT' : 'YYYY-MM-DD'}
             style={inputStyle}
           />
-          {!dobValid16Plus && (
+          {!dobValid16Plus && dateOfBirth.trim().length > 0 && (
             <Text style={{ fontSize: 12, color: COLORS.danger, fontWeight: '700' }}>
               {t('ageGateError')}
             </Text>

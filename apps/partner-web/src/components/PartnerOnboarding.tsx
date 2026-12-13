@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { PartnerCategory } from '@getit/shared';
+import { PartnerCategory, getErrorMessage } from '@getit/shared';
 import { Building2, Sparkles } from 'lucide-react';
 import { supabase } from '../lib/supabase';
 import { LegalModal, PartnerLegalTab } from './LegalModal';
@@ -13,11 +13,12 @@ interface PartnerRow {
 
 interface PartnerOnboardingProps {
   lang: 'en' | 'de';
-  onLinked: () => void;
+  onLinked: () => Promise<void> | void;
   onSignOut: () => void;
 }
 
 export function PartnerOnboarding({ lang, onLinked, onSignOut }: PartnerOnboardingProps) {
+  const isDe = lang === 'de';
   const [partners, setPartners] = useState<PartnerRow[]>([]);
   const [name, setName] = useState('');
   const [category, setCategory] = useState<PartnerCategory>('supermarket');
@@ -40,25 +41,50 @@ export function PartnerOnboarding({ lang, onLinked, onSignOut }: PartnerOnboardi
 
   const handleCreate = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!name.trim()) return;
+    if (busy) return;
+    const trimmedName = name.trim();
+    if (trimmedName.length < 2 || trimmedName.length > 120) {
+      setError(
+        isDe
+          ? 'Der Unternehmensname muss zwischen 2 und 120 Zeichen lang sein.'
+          : 'Business name must be between 2 and 120 characters.'
+      );
+      return;
+    }
+    const parsedCommission = commission.trim() === '' ? Number.NaN : Number(commission);
+    if (!Number.isFinite(parsedCommission) || parsedCommission < 0 || parsedCommission > 500) {
+      setError(
+        isDe
+          ? 'Provision muss zwischen 0 und 500 € liegen.'
+          : 'Commission must be between €0 and €500.'
+      );
+      return;
+    }
+
     setBusy(true);
     setError(null);
     try {
       const { error: err } = await supabase.rpc('partner_register_business', {
-        p_name: name.trim(),
+        p_name: trimmedName,
         p_category: category,
-        p_commission: Number(commission) || 1.5,
+        p_commission: Math.round(parsedCommission * 100) / 100,
       });
       if (err) throw err;
-      onLinked();
+      await onLinked();
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Unable to register partner');
+      setError(
+        getErrorMessage(
+          err,
+          isDe ? 'Partner konnte nicht registriert werden.' : 'Unable to register partner'
+        )
+      );
     } finally {
       setBusy(false);
     }
   };
 
   const handleClaimDemo = async (partnerId: string) => {
+    if (busy) return;
     setBusy(true);
     setError(null);
     try {
@@ -66,9 +92,11 @@ export function PartnerOnboarding({ lang, onLinked, onSignOut }: PartnerOnboardi
         p_partner_id: partnerId,
       });
       if (err) throw err;
-      onLinked();
+      await onLinked();
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Unable to link partner');
+      setError(
+        getErrorMessage(err, isDe ? 'Demo-Partner konnte nicht verknüpft werden.' : 'Unable to link partner')
+      );
     } finally {
       setBusy(false);
     }
@@ -76,8 +104,12 @@ export function PartnerOnboarding({ lang, onLinked, onSignOut }: PartnerOnboardi
 
   const handleAcceptInvite = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (busy) return;
     const cleaned = inviteCode.trim().toUpperCase();
-    if (!cleaned) return;
+    if (!cleaned) {
+      setError(isDe ? 'Bitte Einladungscode eingeben.' : 'Please enter an invite code.');
+      return;
+    }
     setBusy(true);
     setError(null);
     try {
@@ -85,9 +117,14 @@ export function PartnerOnboarding({ lang, onLinked, onSignOut }: PartnerOnboardi
         p_invite_code: cleaned,
       });
       if (err) throw err;
-      onLinked();
+      await onLinked();
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Invalid or expired invite code');
+      setError(
+        getErrorMessage(
+          err,
+          isDe ? 'Ungültiger oder abgelaufener Einladungscode.' : 'Invalid or expired invite code'
+        )
+      );
     } finally {
       setBusy(false);
     }
@@ -98,13 +135,13 @@ export function PartnerOnboarding({ lang, onLinked, onSignOut }: PartnerOnboardi
       <div className="w-full max-w-2xl space-y-6">
         <div className="flex items-center justify-between">
           <h1 className="text-2xl font-black text-dark">
-            {lang === 'de' ? 'Unternehmen verknüpfen' : 'Connect Your Business'}
+            {isDe ? 'Unternehmen verknüpfen' : 'Connect Your Business'}
           </h1>
           <button
             onClick={onSignOut}
             className="rounded-full border border-dark px-4 py-1.5 text-xs font-bold text-dark"
           >
-            {lang === 'de' ? 'Abmelden' : 'Sign Out'}
+            {isDe ? 'Abmelden' : 'Sign Out'}
           </button>
         </div>
 
@@ -118,13 +155,15 @@ export function PartnerOnboarding({ lang, onLinked, onSignOut }: PartnerOnboardi
           <form onSubmit={handleCreate} className="rounded-3xl bg-surface border border-border p-6 space-y-4">
             <div className="flex items-center gap-2 text-dark font-extrabold">
               <Building2 className="h-5 w-5" />
-              <span>{lang === 'de' ? 'Neuen Partner anlegen' : 'Register New Business'}</span>
+              <span>{isDe ? 'Neuen Partner anlegen' : 'Register New Business'}</span>
             </div>
             <input
               required
+              minLength={2}
+              maxLength={120}
               value={name}
               onChange={(e) => setName(e.target.value)}
-              placeholder="e.g. BioMarkt München"
+              placeholder={isDe ? 'z. B. BioMarkt München' : 'e.g. BioMarkt München'}
               className="w-full rounded-xl border border-border bg-canvas px-3.5 py-2.5 text-sm"
             />
             <select
@@ -132,20 +171,25 @@ export function PartnerOnboarding({ lang, onLinked, onSignOut }: PartnerOnboardi
               onChange={(e) => setCategory(e.target.value as PartnerCategory)}
               className="w-full rounded-xl border border-border bg-canvas px-3.5 py-2.5 text-sm"
             >
-              <option value="supermarket">Supermarket / Fresh Food</option>
-              <option value="drugstore">Drugstore</option>
-              <option value="sports_wellness">Sports & Wellness</option>
-              <option value="b2b_sponsor">B2B Sponsor (School / Employer)</option>
-              <option value="charity">Charity</option>
+              <option value="supermarket">
+                {isDe ? 'Supermarkt / Frische Lebensmittel' : 'Supermarket / Fresh Food'}
+              </option>
+              <option value="drugstore">{isDe ? 'Drogerie' : 'Drugstore'}</option>
+              <option value="sports_wellness">{isDe ? 'Sport & Wellness' : 'Sports & Wellness'}</option>
+              <option value="b2b_sponsor">
+                {isDe ? 'B2B Sponsor (Schule / Arbeitgeber)' : 'B2B Sponsor (School / Employer)'}
+              </option>
+              <option value="charity">{isDe ? 'Wohltätigkeit / Spenden' : 'Charity'}</option>
             </select>
             <div>
               <label className="block text-xs font-bold text-muted mb-1">
-                Commission per redeemed voucher (€)
+                {isDe ? 'Provision pro eingelöstem Gutschein (€)' : 'Commission per redeemed voucher (€)'}
               </label>
               <input
                 type="number"
                 step="0.10"
                 min="0"
+                max="500"
                 value={commission}
                 onChange={(e) => setCommission(e.target.value)}
                 className="w-full rounded-xl border border-border bg-canvas px-3.5 py-2.5 text-sm"
@@ -154,16 +198,16 @@ export function PartnerOnboarding({ lang, onLinked, onSignOut }: PartnerOnboardi
             <button
               type="submit"
               disabled={busy}
-              className="w-full rounded-full bg-lime py-2.5 text-sm font-extrabold text-dark"
+              className="w-full rounded-full bg-lime py-2.5 text-sm font-extrabold text-dark disabled:opacity-50"
             >
-              {lang === 'de' ? 'Partner erstellen' : 'Create Organization'}
+              {isDe ? 'Partner erstellen' : 'Create Organization'}
             </button>
           </form>
 
           <div className="space-y-4">
             <form onSubmit={handleAcceptInvite} className="rounded-3xl bg-surface border border-border p-5 space-y-3">
               <p className="text-sm font-extrabold text-dark">
-                {lang === 'de' ? 'Mit Team-Einladungscode beitreten' : 'Join Existing Partner via Invite Code'}
+                {isDe ? 'Mit Team-Einladungscode beitreten' : 'Join Existing Partner via Invite Code'}
               </p>
               <div className="flex gap-2">
                 <input
@@ -175,44 +219,45 @@ export function PartnerOnboarding({ lang, onLinked, onSignOut }: PartnerOnboardi
                 <button
                   type="submit"
                   disabled={busy}
-                  className="rounded-full bg-dark px-4 py-2 text-xs font-extrabold text-lime"
+                  className="rounded-full bg-dark px-4 py-2 text-xs font-extrabold text-lime disabled:opacity-50"
                 >
-                  {lang === 'de' ? 'Beitreten' : 'Join'}
+                  {isDe ? 'Beitreten' : 'Join'}
                 </button>
               </div>
             </form>
 
-          <div className="rounded-3xl bg-dark text-canvas p-6 space-y-4">
-            <div className="flex items-center gap-2 text-lime font-extrabold">
-              <Sparkles className="h-5 w-5" />
-              <span>{lang === 'de' ? 'Demo-Partner übernehmen' : 'Claim Seeded Partner (Demo)'}</span>
-            </div>
-            <p className="text-xs text-sage">
-              {lang === 'de'
-                ? 'Für schnelle Tests: übernimm einen der deutschen Pilot-Partner, um Gutscheine aus der Mobile-App direkt zu scannen.'
-                : 'For testing: link to a seeded German pilot partner to validate vouchers redeemed from the mobile app.'}
-            </p>
-            <div className="space-y-2 max-h-64 overflow-y-auto pr-1">
-              {partners.map((p) => (
-                <button
-                  key={p.id}
-                  disabled={busy}
-                  onClick={() => handleClaimDemo(p.id)}
-                  className="w-full flex items-center justify-between rounded-2xl bg-[#1D2E23] px-4 py-3 text-left hover:bg-[#273E2F]"
-                >
-                  <div>
-                    <div className="text-sm font-bold text-canvas">{p.name}</div>
-                    <div className="text-[11px] text-sage">
-                      {p.category} • €{Number(p.commission_eur_per_redemption).toFixed(2)}/redemption
+            <div className="rounded-3xl bg-dark text-canvas p-6 space-y-4">
+              <div className="flex items-center gap-2 text-lime font-extrabold">
+                <Sparkles className="h-5 w-5" />
+                <span>{isDe ? 'Demo-Partner übernehmen' : 'Claim Seeded Partner (Demo)'}</span>
+              </div>
+              <p className="text-xs text-sage">
+                {isDe
+                  ? 'Für schnelle Tests: übernimm einen der deutschen Pilot-Partner, um Gutscheine aus der Mobile-App direkt zu scannen.'
+                  : 'For testing: link to a seeded German pilot partner to validate vouchers redeemed from the mobile app.'}
+              </p>
+              <div className="space-y-2 max-h-64 overflow-y-auto pr-1">
+                {partners.map((p) => (
+                  <button
+                    key={p.id}
+                    disabled={busy}
+                    onClick={() => handleClaimDemo(p.id)}
+                    className="w-full flex items-center justify-between rounded-2xl bg-[#1D2E23] px-4 py-3 text-left hover:bg-[#273E2F] disabled:opacity-50"
+                  >
+                    <div>
+                      <div className="text-sm font-bold text-canvas">{p.name}</div>
+                      <div className="text-[11px] text-sage">
+                        {p.category} • €{Number(p.commission_eur_per_redemption).toFixed(2)}/
+                        {isDe ? 'Einlösung' : 'redemption'}
+                      </div>
                     </div>
-                  </div>
-                  <span className="rounded-full bg-lime px-3 py-1 text-[11px] font-extrabold text-dark">
-                    Select
-                  </span>
-                </button>
-              ))}
+                    <span className="rounded-full bg-lime px-3 py-1 text-[11px] font-extrabold text-dark">
+                      {isDe ? 'Auswählen' : 'Select'}
+                    </span>
+                  </button>
+                ))}
+              </div>
             </div>
-          </div>
           </div>
         </div>
 
@@ -221,10 +266,10 @@ export function PartnerOnboarding({ lang, onLinked, onSignOut }: PartnerOnboardi
             Impressum
           </button>
           <button type="button" onClick={() => setLegalTab('privacy')} className="hover:text-dark underline">
-            {lang === 'de' ? 'Datenschutz (DSGVO)' : 'Privacy (EU GDPR)'}
+            {isDe ? 'Datenschutz (DSGVO)' : 'Privacy (EU GDPR)'}
           </button>
           <button type="button" onClick={() => setLegalTab('b2b')} className="hover:text-dark underline">
-            {lang === 'de' ? 'AGB & B2B / AVV' : 'Terms & B2B DPA'}
+            {isDe ? 'AGB & B2B / AVV' : 'Terms & B2B DPA'}
           </button>
         </footer>
       </div>

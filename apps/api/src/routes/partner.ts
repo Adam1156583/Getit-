@@ -1,9 +1,9 @@
 import crypto from 'node:crypto';
 import { Router } from 'express';
 import { z } from 'zod';
-import { SponsoredChallenge } from '@getit/shared';
+import { SponsoredChallenge, extractVoucherCode } from '@getit/shared';
 import { DbClient } from '../db/client';
-import { AuthenticatedRequest, requireAuth } from '../middleware/auth';
+import { AuthenticatedRequest, requireAuth, requirePartnerRole } from '../middleware/auth';
 import {
   DbVoucherJoinedRow,
   refreshExpiredVouchers,
@@ -11,48 +11,34 @@ import {
 } from '../services/voucherService';
 
 const createOfferSchema = z.object({
-  partnerId: z.string().min(1),
-  title: z.string().min(3).max(80),
-  description: z.string().min(5).max(200),
+  partnerId: z.string().trim().min(1),
+  title: z.string().trim().min(3).max(80),
+  description: z.string().trim().min(5).max(200),
   category: z.enum(['fresh_food', 'drugstore', 'sports_wellness', 'donation']),
   pointsCost: z.number().int().min(50).max(5000),
-  discountLabel: z.string().min(2).max(24),
+  discountLabel: z.string().trim().min(2).max(24),
   expiryHours: z.number().int().min(1).max(720).default(48),
 });
 
 const createChallengeSchema = z.object({
-  partnerId: z.string().min(1),
-  title: z.string().min(3).max(80),
+  partnerId: z.string().trim().min(1),
+  title: z.string().trim().min(3).max(80),
   pillar: z.enum(['movement', 'nutrition', 'sleep', 'screen_time']),
-  goalDescription: z.string().min(5).max(200),
+  goalDescription: z.string().trim().min(5).max(200),
   bonusPoints: z.number().int().min(10).max(1000),
   budgetEur: z.number().min(100).max(50000),
 });
 
 const validateCodeSchema = z.object({
-  code: z.string().min(3),
+  code: z.string().trim().min(1),
 });
-
-function extractCode(raw: string): string {
-  const trimmed = raw.trim();
-  if (trimmed.startsWith('{')) {
-    try {
-      const parsed = JSON.parse(trimmed);
-      if (typeof parsed.code === 'string') {
-        return parsed.code.trim().toUpperCase();
-      }
-    } catch {
-      // fall through
-    }
-  }
-  return trimmed.toUpperCase();
-}
 
 export function createPartnerRouter(db: DbClient): Router {
   const router = Router();
   const auth = requireAuth(db);
+  router.use(auth, requirePartnerRole);
 
-  router.get('/dashboard', auth, (_req: AuthenticatedRequest, res) => {
+  router.get('/dashboard', (_req: AuthenticatedRequest, res) => {
     refreshExpiredVouchers(db);
 
     const redemptionsRow = db.get<{ count: number; revenue: number | null }>(
@@ -150,7 +136,7 @@ export function createPartnerRouter(db: DbClient): Router {
     });
   });
 
-  router.post('/offers', auth, (req, res) => {
+  router.post('/offers', (req, res) => {
     const parsed = createOfferSchema.safeParse(req.body);
     if (!parsed.success) {
       res.status(400).json({ error: 'VALIDATION_ERROR', details: parsed.error.flatten() });
@@ -193,7 +179,7 @@ export function createPartnerRouter(db: DbClient): Router {
     });
   });
 
-  router.post('/challenges', auth, (req, res) => {
+  router.post('/challenges', (req, res) => {
     const parsed = createChallengeSchema.safeParse(req.body);
     if (!parsed.success) {
       res.status(400).json({ error: 'VALIDATION_ERROR', details: parsed.error.flatten() });
@@ -213,7 +199,7 @@ export function createPartnerRouter(db: DbClient): Router {
     const id = `chal-${crypto.randomUUID().slice(0, 8)}`;
     db.run(
       `INSERT INTO sponsored_challenges (id, partner_id, title, pillar, goal_description, bonus_points, budget_eur, participants_count, active)
-       VALUES (?, ?, ?, ?, ?, ?, ?, 1, 1)`,
+       VALUES (?, ?, ?, ?, ?, ?, ?, 0, 1)`,
       [id, partner.id, title.trim(), pillar, goalDescription.trim(), bonusPoints, budgetEur]
     );
 
@@ -227,13 +213,13 @@ export function createPartnerRouter(db: DbClient): Router {
         goalDescription: goalDescription.trim(),
         bonusPoints,
         budgetEur,
-        participantsCount: 1,
+        participantsCount: 0,
         active: true,
       },
     });
   });
 
-  router.post('/vouchers/validate', auth, (req, res) => {
+  router.post('/vouchers/validate', (req, res) => {
     refreshExpiredVouchers(db);
     const parsed = validateCodeSchema.safeParse(req.body);
     if (!parsed.success) {
@@ -241,7 +227,12 @@ export function createPartnerRouter(db: DbClient): Router {
       return;
     }
 
-    const code = extractCode(parsed.data.code);
+    const code = extractVoucherCode(parsed.data.code);
+    if (!code) {
+      res.status(400).json({ error: 'VALIDATION_ERROR', message: 'Voucher code is required.' });
+      return;
+    }
+
     const row = db.get<DbVoucherJoinedRow>(
       `SELECT v.*, r.title AS reward_title, r.discount_label, r.category, p.name AS partner_name
        FROM vouchers v
@@ -256,7 +247,7 @@ export function createPartnerRouter(db: DbClient): Router {
       return;
     }
 
-    const voucher = serializeVoucher(row);
+    const voucher = { ...serializeVoucher(row), userId: null };
     const valid = voucher.status === 'active';
     res.json({
       valid,
@@ -265,9 +256,13 @@ export function createPartnerRouter(db: DbClient): Router {
     });
   });
 
-  router.post('/vouchers/:code/redeem', auth, (req, res) => {
+  router.post('/vouchers/:code/redeem', (req, res) => {
     refreshExpiredVouchers(db);
-    const code = extractCode(String(req.params.code));
+    const code = extractVoucherCode(String(req.params.code));
+    if (!code) {
+      res.status(400).json({ error: 'VALIDATION_ERROR', message: 'Voucher code is required.' });
+      return;
+    }
 
     const row = db.get<DbVoucherJoinedRow & { commission_eur_per_redemption: number }>(
       `SELECT v.*, r.title AS reward_title, r.discount_label, r.category, p.name AS partner_name,
@@ -300,10 +295,18 @@ export function createPartnerRouter(db: DbClient): Router {
 
     const commission = Number(row.commission_eur_per_redemption ?? 1.5);
     const nowIso = new Date().toISOString();
-    db.run(
-      `UPDATE vouchers SET status = 'redeemed', redeemed_at = ?, commission_recorded_eur = ? WHERE id = ?`,
+    const updateRes = db.run(
+      `UPDATE vouchers SET status = 'redeemed', redeemed_at = ?, commission_recorded_eur = ? WHERE id = ? AND status = 'active'`,
       [nowIso, commission, row.id]
     );
+
+    if (updateRes.changes !== 1) {
+      res.status(409).json({
+        error: 'ALREADY_REDEEMED',
+        message: 'This voucher was already redeemed.',
+      });
+      return;
+    }
 
     const updated = db.get<DbVoucherJoinedRow>(
       `SELECT v.*, r.title AS reward_title, r.discount_label, r.category, p.name AS partner_name
@@ -315,7 +318,7 @@ export function createPartnerRouter(db: DbClient): Router {
     );
 
     res.json({
-      voucher: serializeVoucher(updated!),
+      voucher: { ...serializeVoucher(updated!), userId: null },
       commissionEarnedEur: commission,
     });
   });

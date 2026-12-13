@@ -15,7 +15,7 @@ export const WELCOME_BONUS_POINTS = 150;
 export const REFERRAL_BONUS_POINTS = 75;
 export const STREAK_MILESTONE_INTERVAL = 7;
 export const STREAK_MILESTONE_BONUS = 50;
-export const EU_STORAGE_REGION = 'eu-central-1';
+export const EU_STORAGE_REGION = 'eu-west-1';
 
 export const ALL_PILLARS: HabitPillar[] = [
   'movement',
@@ -199,7 +199,8 @@ export function estimateMonthlyHabitRewards(
 } {
   const unique = Array.from(new Set(pillars)).filter((p) => ALL_PILLARS.includes(p));
   const dailyPoints = unique.reduce((sum, p) => sum + PILLAR_POINTS[p], 0);
-  const clampedDays = Math.max(0, Math.min(7, Math.round(daysPerWeek)));
+  const safeDays = Number.isFinite(daysPerWeek) ? daysPerWeek : 0;
+  const clampedDays = Math.max(0, Math.min(7, Math.round(safeDays)));
   const monthlyPoints =
     Math.round(dailyPoints * clampedDays * 4.3) +
     (clampedDays === 7 && dailyPoints > 0 ? 4 * STREAK_MILESTONE_BONUS : 0);
@@ -342,4 +343,23 @@ export function evaluateUserBadges(input: BadgeEvaluationInput): AchievementBadg
       unlocked: input.selectedPillarsCount >= 4,
     },
   ];
+}
+
+/**
+ * Extracts a human-readable error message from standard Error objects and plain PostgREST error payloads.
+ */
+export function getErrorMessage(err: unknown, fallback: string): string {
+  if (err instanceof Error && err.message.trim()) {
+    return err.message;
+  }
+  if (typeof err === 'object' && err !== null && 'message' in err) {
+    const msg = (err as { message?: unknown }).message;
+    if (typeof msg === 'string' && msg.trim()) {
+      return msg;
+    }
+  }
+  if (typeof err === 'string' && err.trim()) {
+    return err;
+  }
+  return fallback;
 }

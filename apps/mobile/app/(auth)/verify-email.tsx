@@ -1,8 +1,9 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { ScrollView, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
+import { getErrorMessage } from '@getit/shared';
 import { BrandLogo } from '../../src/components/BrandLogo';
 import { Button } from '../../src/components/Button';
 import { Card } from '../../src/components/Card';
@@ -11,18 +12,28 @@ import { useLanguage } from '../../src/context/LanguageContext';
 import { COLORS } from '../../src/theme/tokens';
 
 export default function VerifyEmailScreen() {
-  const { email } = useLocalSearchParams<{ email?: string }>();
+  const { email: rawEmail } = useLocalSearchParams<{ email?: string | string[] }>();
+  const email = (Array.isArray(rawEmail) ? rawEmail[0] : rawEmail)?.trim();
   const router = useRouter();
   const { resendVerification } = useAuth();
   const { lang, t } = useLanguage();
   const isDe = lang === 'de';
 
   const [busy, setBusy] = useState(false);
+  const [cooldownSec, setCooldownSec] = useState(0);
   const [msg, setMsg] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
+  useEffect(() => {
+    if (cooldownSec <= 0) return;
+    const timer = setInterval(() => {
+      setCooldownSec((prev) => (prev <= 1 ? 0 : prev - 1));
+    }, 1000);
+    return () => clearInterval(timer);
+  }, [cooldownSec]);
+
   const handleResend = async () => {
-    if (!email) return;
+    if (!email || busy || cooldownSec > 0) return;
     setBusy(true);
     setMsg(null);
     setError(null);
@@ -31,14 +42,17 @@ export default function VerifyEmailScreen() {
       setMsg(
         isDe ? 'Bestätigungs-E-Mail erneut gesendet!' : 'Confirmation email resent!'
       );
+      setCooldownSec(60);
     } catch (e: unknown) {
-      setError(
-        e instanceof Error
-          ? e.message
-          : isDe
-            ? 'E-Mail konnte nicht erneut gesendet werden.'
-            : 'Unable to resend email'
+      const rawMsg = getErrorMessage(
+        e,
+        isDe ? 'E-Mail konnte nicht erneut gesendet werden.' : 'Unable to resend email'
       );
+      if (isDe && /rate|seconds|limit/i.test(rawMsg)) {
+        setError('Bitte warte kurz (~60 Sekunden), bevor du die E-Mail erneut anforderst.');
+      } else {
+        setError(rawMsg);
+      }
     } finally {
       setBusy(false);
     }
@@ -74,7 +88,13 @@ export default function VerifyEmailScreen() {
         )}
 
         {email ? (
-          <Button title={t('resendVerification')} onPress={handleResend} loading={busy} variant="outline" />
+          <Button
+            title={cooldownSec > 0 ? `${t('resendVerification')} (${cooldownSec}s)` : t('resendVerification')}
+            onPress={handleResend}
+            loading={busy}
+            disabled={busy || cooldownSec > 0}
+            variant="outline"
+          />
         ) : null}
 
         <Button title={t('signIn')} onPress={() => router.replace('/(auth)/welcome')} variant="lime" />

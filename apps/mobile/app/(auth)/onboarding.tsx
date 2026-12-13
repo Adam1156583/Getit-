@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Pressable, ScrollView, Text, View } from 'react-native';
+import { ActivityIndicator, Pressable, ScrollView, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Redirect, useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
@@ -10,7 +10,7 @@ import {
   MIN_SELECTED_PILLARS,
   PILLAR_LABELS,
   PILLAR_POINTS,
-  PILLAR_UNITS,
+  getErrorMessage,
 } from '@getit/shared';
 import { BrandLogo } from '../../src/components/BrandLogo';
 import { Button } from '../../src/components/Button';
@@ -20,17 +20,37 @@ import { useAuth } from '../../src/context/AuthContext';
 import { useLanguage } from '../../src/context/LanguageContext';
 import { COLORS } from '../../src/theme/tokens';
 
+const LOCALIZED_UNITS: Record<'en' | 'de', Record<HabitPillar, string>> = {
+  en: { movement: 'steps', nutrition: 'checks', sleep: 'hrs', screen_time: 'min' },
+  de: { movement: 'Schritte', nutrition: 'Checks', sleep: 'Std.', screen_time: 'Min.' },
+};
+
 export default function OnboardingScreen() {
   const router = useRouter();
-  const { token, user, completeOnboarding } = useAuth();
+  const { loading, token, user, completeOnboarding } = useAuth();
   const { lang, t } = useLanguage();
+  const isDe = lang === 'de';
 
   const [selected, setSelected] = useState<HabitPillar[]>(['movement', 'nutrition']);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  if (loading) {
+    return (
+      <SafeAreaView style={{ flex: 1, backgroundColor: COLORS.canvas }}>
+        <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center' }}>
+          <ActivityIndicator size="large" color={COLORS.lime} />
+        </View>
+      </SafeAreaView>
+    );
+  }
+
   if (!user || !token) {
     return <Redirect href="/(auth)/welcome" />;
+  }
+
+  if (user.onboardingCompleted) {
+    return <Redirect href="/(tabs)" />;
   }
 
   const togglePillar = (pillar: HabitPillar) => {
@@ -42,7 +62,11 @@ export default function OnboardingScreen() {
   const handleFinish = async () => {
     setError(null);
     if (selected.length < MIN_SELECTED_PILLARS) {
-      setError(`Please select at least ${MIN_SELECTED_PILLARS} habit pillars.`);
+      setError(
+        isDe
+          ? `Bitte wähle mindestens ${MIN_SELECTED_PILLARS} Bereiche aus.`
+          : `Please select at least ${MIN_SELECTED_PILLARS} habit pillars.`
+      );
       return;
     }
     setBusy(true);
@@ -50,7 +74,9 @@ export default function OnboardingScreen() {
       await completeOnboarding(selected, DEFAULT_PILLAR_TARGETS);
       router.replace('/(tabs)');
     } catch (e: unknown) {
-      setError(e instanceof Error ? e.message : 'Failed to save goals');
+      setError(
+        getErrorMessage(e, isDe ? 'Ziele konnten nicht gespeichert werden.' : 'Failed to save goals')
+      );
     } finally {
       setBusy(false);
     }
@@ -61,7 +87,13 @@ export default function OnboardingScreen() {
       <ScrollView contentContainerStyle={{ padding: 20, gap: 16, maxWidth: 520, alignSelf: 'center', width: '100%' }}>
         <BrandLogo size="md" />
         <View style={{ gap: 6 }}>
-          <LimeBadge label={`${selected.length} / 4 selected (min ${MIN_SELECTED_PILLARS})`} />
+          <LimeBadge
+            label={
+              isDe
+                ? `${selected.length} / 4 ausgewählt (min. ${MIN_SELECTED_PILLARS})`
+                : `${selected.length} / 4 selected (min ${MIN_SELECTED_PILLARS})`
+            }
+          />
           <Text style={{ fontSize: 26, fontWeight: '900', color: COLORS.dark }}>
             {t('choosePillarsTitle')}
           </Text>
@@ -96,7 +128,7 @@ export default function OnboardingScreen() {
                       {meta.title}
                     </Text>
                     <LimeBadge
-                      label={`+${PILLAR_POINTS[pillar]} pts/day`}
+                      label={isDe ? `+${PILLAR_POINTS[pillar]} Pkt/Tag` : `+${PILLAR_POINTS[pillar]} pts/day`}
                       variant={isSelected ? 'lime' : 'muted'}
                     />
                   </View>
@@ -115,7 +147,8 @@ export default function OnboardingScreen() {
                       color: isSelected ? COLORS.sage : COLORS.textSecondary,
                     }}
                   >
-                    Daily goal: {DEFAULT_PILLAR_TARGETS[pillar]} {PILLAR_UNITS[pillar]}
+                    {isDe ? 'Tagesziel:' : 'Daily goal:'} {DEFAULT_PILLAR_TARGETS[pillar]}{' '}
+                    {LOCALIZED_UNITS[lang][pillar]}
                   </Text>
                 </View>
 

@@ -1,9 +1,15 @@
-import React, { useCallback, useMemo, useState } from 'react';
-import { Pressable, RefreshControl, ScrollView, Text, TextInput, View } from 'react-native';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { ActivityIndicator, Pressable, RefreshControl, ScrollView, Text, TextInput, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Redirect, useFocusEffect } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
-import { ClubEvent, RunningClub, WeeklyBattle, formatBattleTimeRemaining } from '@getit/shared';
+import {
+  ClubEvent,
+  RunningClub,
+  WeeklyBattle,
+  formatBattleTimeRemaining,
+  getErrorMessage,
+} from '@getit/shared';
 import { Button } from '../../src/components/Button';
 import { Card } from '../../src/components/Card';
 import { LimeBadge } from '../../src/components/LimeBadge';
@@ -31,8 +37,9 @@ function computePresetDateIso(preset: RunPreset): string {
 }
 
 export default function ClubsScreen() {
-  const { token, user, setUser } = useAuth();
+  const { loading: authLoading, token, user, setUser } = useAuth();
   const { lang, t } = useLanguage();
+  const isDe = lang === 'de';
 
   const [clubs, setClubs] = useState<RunningClub[]>([]);
   const [events, setEvents] = useState<ClubEvent[]>([]);
@@ -50,25 +57,49 @@ export default function ClubsScreen() {
   const [eventPreset, setEventPreset] = useState<RunPreset>('tomorrow');
   const [busy, setBusy] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const mountedRef = useRef(true);
+  const reqSeqRef = useRef(0);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
+
+  useEffect(() => {
+    reqSeqRef.current++;
+    setClubs([]);
+    setEvents([]);
+    setBattles([]);
+    setErrorMsg(null);
+  }, [user?.id]);
 
   const loadData = useCallback(async () => {
-    if (!user?.id) return;
+    if (!user?.id || !user.onboardingCompleted) return;
+    const seq = ++reqSeqRef.current;
     const [clubsRes, battlesRes] = await Promise.all([
       api.getClubs(user.id),
       api.getBattles(),
     ]);
+    if (!mountedRef.current || seq !== reqSeqRef.current) return;
     setClubs(clubsRes.clubs);
     setEvents(clubsRes.events);
     setBattles(battlesRes.battles);
     setErrorMsg(null);
-  }, [user?.id]);
+  }, [user?.id, user?.onboardingCompleted]);
 
   useFocusEffect(
     useCallback(() => {
+      if (!user?.id || !user.onboardingCompleted) return;
       loadData().catch((err: unknown) => {
-        setErrorMsg(err instanceof Error ? err.message : 'Unable to load running clubs');
+        if (mountedRef.current) {
+          setErrorMsg(
+            getErrorMessage(err, isDe ? 'Laufclubs konnten nicht geladen werden.' : 'Unable to load running clubs')
+          );
+        }
       });
-    }, [loadData])
+    }, [loadData, user?.id, user?.onboardingCompleted, isDe])
   );
 
   const uniqueCities = useMemo(
@@ -80,6 +111,27 @@ export default function ClubsScreen() {
     if (cityFilter === 'all') return clubs;
     return clubs.filter((c) => c.city === cityFilter);
   }, [clubs, cityFilter]);
+
+  const sortedEvents = useMemo(() => {
+    const now = Date.now();
+    const upcoming = events
+      .filter((e) => new Date(e.dateTime).getTime() > now)
+      .sort((a, b) => new Date(a.dateTime).getTime() - new Date(b.dateTime).getTime());
+    const past = events
+      .filter((e) => new Date(e.dateTime).getTime() <= now)
+      .sort((a, b) => new Date(b.dateTime).getTime() - new Date(a.dateTime).getTime());
+    return [...upcoming, ...past];
+  }, [events]);
+
+  if (authLoading) {
+    return (
+      <SafeAreaView style={{ flex: 1, backgroundColor: COLORS.canvas }}>
+        <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center' }}>
+          <ActivityIndicator size="large" color={COLORS.lime} />
+        </View>
+      </SafeAreaView>
+    );
+  }
 
   if (!user || !token) {
     return <Redirect href="/(auth)/welcome" />;
@@ -94,43 +146,61 @@ export default function ClubsScreen() {
     try {
       await loadData();
     } catch (err: unknown) {
-      setErrorMsg(err instanceof Error ? err.message : 'Unable to refresh clubs');
+      if (mountedRef.current) {
+        setErrorMsg(
+          getErrorMessage(err, isDe ? 'Aktualisierung fehlgeschlagen.' : 'Unable to refresh clubs')
+        );
+      }
     } finally {
-      setRefreshing(false);
+      if (mountedRef.current) setRefreshing(false);
     }
   };
 
   const handleJoin = async (clubId: string) => {
+    if (busy) return;
     setBusy(true);
     setErrorMsg(null);
     try {
       const res = await api.joinClub(clubId, user.id);
+      if (!mountedRef.current) return;
       setUser(res.user);
       setClubs(res.clubs);
     } catch (err: unknown) {
-      setErrorMsg(err instanceof Error ? err.message : 'Unable to join running club');
+      if (mountedRef.current) {
+        setErrorMsg(
+          getErrorMessage(err, isDe ? 'Beitritt zum Club fehlgeschlagen.' : 'Unable to join running club')
+        );
+      }
     } finally {
-      setBusy(false);
+      if (mountedRef.current) setBusy(false);
     }
   };
 
   const handleRsvp = async (eventId: string) => {
+    if (busy) return;
     setBusy(true);
     setErrorMsg(null);
     try {
       const res = await api.toggleEventRsvp(eventId);
-      setEvents((prev) => prev.map((e) => (e.id === eventId ? res.event : e)));
+      if (mountedRef.current) {
+        setEvents((prev) => prev.map((e) => (e.id === eventId ? res.event : e)));
+      }
     } catch (err: unknown) {
-      setErrorMsg(err instanceof Error ? err.message : 'Unable to update RSVP');
+      if (mountedRef.current) {
+        setErrorMsg(
+          getErrorMessage(err, isDe ? 'Zusage konnte nicht aktualisiert werden.' : 'Unable to update RSVP')
+        );
+      }
     } finally {
-      setBusy(false);
+      if (mountedRef.current) setBusy(false);
     }
   };
 
   const handleCreateClub = async () => {
+    if (busy) return;
     if (!clubName.trim() || !institution.trim() || !description.trim()) {
       setErrorMsg(
-        lang === 'de'
+        isDe
           ? 'Bitte Clubnamen, Hochschule/Schule und Beschreibung ausfüllen.'
           : 'Please fill in club name, university/school, and description.'
       );
@@ -145,6 +215,7 @@ export default function ClubsScreen() {
         institution: institution.trim(),
         description: description.trim(),
       });
+      if (!mountedRef.current) return;
       setUser(res.user);
       setShowCreate(false);
       setClubName('');
@@ -152,16 +223,21 @@ export default function ClubsScreen() {
       setDescription('');
       await loadData();
     } catch (err: unknown) {
-      setErrorMsg(err instanceof Error ? err.message : 'Unable to create running club');
+      if (mountedRef.current) {
+        setErrorMsg(
+          getErrorMessage(err, isDe ? 'Laufclub konnte nicht erstellt werden.' : 'Unable to create running club')
+        );
+      }
     } finally {
-      setBusy(false);
+      if (mountedRef.current) setBusy(false);
     }
   };
 
   const handleCreateEvent = async () => {
+    if (busy) return;
     if (!user.clubId) {
       setErrorMsg(
-        lang === 'de'
+        isDe
           ? 'Bitte tritt zuerst einem Laufclub bei, um einen Lauf zu planen.'
           : 'Please join a running club first to schedule a run.'
       );
@@ -169,7 +245,7 @@ export default function ClubsScreen() {
     }
     if (eventTitle.trim().length < 2 || eventLocation.trim().length < 2) {
       setErrorMsg(
-        lang === 'de'
+        isDe
           ? 'Bitte Titel und Treffpunkt (mind. 2 Zeichen) angeben.'
           : 'Please enter a run title and meeting location (min. 2 chars).'
       );
@@ -184,24 +260,30 @@ export default function ClubsScreen() {
         location: eventLocation.trim(),
         dateTime: computePresetDateIso(eventPreset),
       });
+      if (!mountedRef.current) return;
       setEventTitle('');
       setEventLocation('');
       setShowCreateEvent(false);
       await loadData();
     } catch (err: unknown) {
-      setErrorMsg(err instanceof Error ? err.message : 'Unable to schedule run event');
+      if (mountedRef.current) {
+        setErrorMsg(
+          getErrorMessage(err, isDe ? 'Lauf-Termin konnte nicht erstellt werden.' : 'Unable to schedule run event')
+        );
+      }
     } finally {
-      setBusy(false);
+      if (mountedRef.current) setBusy(false);
     }
   };
 
-  const activeBattle = battles[0];
-  const totalBattleScore = activeBattle
-    ? Math.max(1, activeBattle.clubAScore + activeBattle.clubBScore)
-    : 1;
-  const clubAPct = activeBattle
-    ? Math.round((activeBattle.clubAScore / totalBattleScore) * 100)
-    : 50;
+  const activeBattle = battles.find((b) => b.status === 'active') ?? battles[0];
+  const combinedBattleScore = activeBattle
+    ? activeBattle.clubAScore + activeBattle.clubBScore
+    : 0;
+  const clubAPct =
+    activeBattle && combinedBattleScore > 0
+      ? Math.round((activeBattle.clubAScore / combinedBattleScore) * 100)
+      : 50;
 
   return (
     <SafeAreaView style={{ flex: 1, backgroundColor: COLORS.canvas }}>
@@ -230,10 +312,30 @@ export default function ClubsScreen() {
         {showCreate && (
           <Card style={{ gap: 10 }}>
             <Text style={{ fontSize: 16, fontWeight: '800', color: COLORS.dark }}>{t('createClub')}</Text>
-            <TextInput value={clubName} onChangeText={setClubName} placeholder="Club Name (e.g. Heidelberg Pacers)" style={inputStyle} />
-            <TextInput value={city} onChangeText={setCity} placeholder="City (e.g. Heidelberg)" style={inputStyle} />
-            <TextInput value={institution} onChangeText={setInstitution} placeholder="University or School" style={inputStyle} />
-            <TextInput value={description} onChangeText={setDescription} placeholder="Short description of runs" style={inputStyle} />
+            <TextInput
+              value={clubName}
+              onChangeText={setClubName}
+              placeholder={isDe ? 'Clubname (z. B. Heidelberg Pacers)' : 'Club Name (e.g. Heidelberg Pacers)'}
+              style={inputStyle}
+            />
+            <TextInput
+              value={city}
+              onChangeText={setCity}
+              placeholder={isDe ? 'Stadt (z. B. München)' : 'City (e.g. Heidelberg)'}
+              style={inputStyle}
+            />
+            <TextInput
+              value={institution}
+              onChangeText={setInstitution}
+              placeholder={isDe ? 'Hochschule oder Schule' : 'University or School'}
+              style={inputStyle}
+            />
+            <TextInput
+              value={description}
+              onChangeText={setDescription}
+              placeholder={isDe ? 'Kurze Beschreibung eurer Läufe' : 'Short description of runs'}
+              style={inputStyle}
+            />
             <Button title={t('createClub')} onPress={handleCreateClub} loading={busy} variant="lime" />
           </Card>
         )}
@@ -248,7 +350,7 @@ export default function ClubsScreen() {
                   {formatBattleTimeRemaining(activeBattle.endsAt, lang)}
                 </Text>
                 <Text style={{ color: COLORS.lime, fontWeight: '800', fontSize: 12 }}>
-                  +{activeBattle.rewardPoints} pts pool
+                  {isDe ? `+${activeBattle.rewardPoints} Pkt Pool` : `+${activeBattle.rewardPoints} pts pool`}
                 </Text>
               </View>
             </View>
@@ -262,7 +364,8 @@ export default function ClubsScreen() {
                   {activeBattle.clubAName}
                 </Text>
                 <Text style={{ color: COLORS.textOnDark, fontSize: 12 }}>
-                  {activeBattle.clubAScore.toLocaleString()} steps
+                  {activeBattle.clubAScore.toLocaleString(isDe ? 'de-DE' : 'en-US')}{' '}
+                  {isDe ? 'Schritte' : 'steps'}
                 </Text>
               </View>
               <View style={{ alignItems: 'flex-end' }}>
@@ -270,7 +373,8 @@ export default function ClubsScreen() {
                   {activeBattle.clubBName}
                 </Text>
                 <Text style={{ color: COLORS.sage, fontSize: 12 }}>
-                  {activeBattle.clubBScore.toLocaleString()} steps
+                  {activeBattle.clubBScore.toLocaleString(isDe ? 'de-DE' : 'en-US')}{' '}
+                  {isDe ? 'Schritte' : 'steps'}
                 </Text>
               </View>
             </View>
@@ -280,7 +384,9 @@ export default function ClubsScreen() {
             </View>
 
             <Text style={{ color: COLORS.sage, fontSize: 11 }}>
-              Syncing steps on Home automatically boosts your club&apos;s live battle score!
+              {isDe
+                ? 'Schritte auf dem Startbildschirm erhöhen automatisch die Live-Wertung deines Clubs!'
+                : "Syncing steps on Home automatically boosts your club's live battle score!"}
             </Text>
           </Card>
         )}
@@ -305,61 +411,70 @@ export default function ClubsScreen() {
                   }}
                 >
                   <Text style={{ color: active ? COLORS.lime : COLORS.dark, fontWeight: '800', fontSize: 12 }}>
-                    {cKey === 'all' ? (lang === 'de' ? 'Alle Städte' : 'All Cities') : cKey}
+                    {cKey === 'all' ? (isDe ? 'Alle Städte' : 'All Cities') : cKey}
                   </Text>
                 </Pressable>
               );
             })}
           </ScrollView>
         )}
-        {visibleClubs.map((club, idx) => {
-          const isMember = user.clubId === club.id;
-          return (
-            <Card key={club.id} style={{ gap: 8 }}>
-              <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: 10 }}>
-                <View style={{ flex: 1 }}>
-                  <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-                    <LimeBadge label={`#${idx + 1}`} variant={idx === 0 ? 'lime' : 'muted'} />
-                    <Text style={{ fontSize: 16, fontWeight: '800', color: COLORS.dark }}>{club.name}</Text>
+        {visibleClubs.length === 0 ? (
+          <Card>
+            <Text style={{ fontSize: 13, color: COLORS.textSecondary }}>
+              {isDe ? 'Keine Laufclubs in dieser Stadt gefunden.' : 'No running clubs found for this city filter.'}
+            </Text>
+          </Card>
+        ) : (
+          visibleClubs.map((club, idx) => {
+            const isMember = user.clubId === club.id;
+            return (
+              <Card key={club.id} style={{ gap: 8 }}>
+                <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: 10 }}>
+                  <View style={{ flex: 1 }}>
+                    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+                      <LimeBadge label={`#${idx + 1}`} variant={idx === 0 ? 'lime' : 'muted'} />
+                      <Text style={{ fontSize: 16, fontWeight: '800', color: COLORS.dark }}>{club.name}</Text>
+                    </View>
+                    <Text style={{ fontSize: 12, color: COLORS.textSecondary, marginTop: 4 }}>
+                      {club.institution} • {club.city} • {club.memberCount}{' '}
+                      {isDe ? 'Mitglieder' : 'members'}
+                    </Text>
+                    <Text style={{ fontSize: 12, color: COLORS.textSecondary, marginTop: 2 }}>
+                      {club.description}
+                    </Text>
                   </View>
-                  <Text style={{ fontSize: 12, color: COLORS.textSecondary, marginTop: 4 }}>
-                    {club.institution} • {club.city} • {club.memberCount} members
-                  </Text>
-                  <Text style={{ fontSize: 12, color: COLORS.textSecondary, marginTop: 2 }}>
-                    {club.description}
-                  </Text>
+
+                  <Pressable
+                    disabled={busy || isMember}
+                    onPress={() => handleJoin(club.id)}
+                    style={{
+                      backgroundColor: isMember ? '#EEF8DC' : COLORS.dark,
+                      borderWidth: isMember ? 1 : 0,
+                      borderColor: COLORS.lime,
+                      paddingHorizontal: 14,
+                      paddingVertical: 8,
+                      borderRadius: 999,
+                    }}
+                  >
+                    <Text style={{ color: isMember ? COLORS.dark : COLORS.lime, fontWeight: '800', fontSize: 12 }}>
+                      {isMember ? t('joined') : t('joinClub')}
+                    </Text>
+                  </Pressable>
                 </View>
 
-                <Pressable
-                  disabled={busy || isMember}
-                  onPress={() => handleJoin(club.id)}
-                  style={{
-                    backgroundColor: isMember ? '#EEF8DC' : COLORS.dark,
-                    borderWidth: isMember ? 1 : 0,
-                    borderColor: COLORS.lime,
-                    paddingHorizontal: 14,
-                    paddingVertical: 8,
-                    borderRadius: 999,
-                  }}
-                >
-                  <Text style={{ color: isMember ? COLORS.dark : COLORS.lime, fontWeight: '800', fontSize: 12 }}>
-                    {isMember ? t('joined') : t('joinClub')}
+                <View style={{ flexDirection: 'row', gap: 14, marginTop: 4 }}>
+                  <Text style={{ fontSize: 12, fontWeight: '700', color: COLORS.dark }}>
+                    <Ionicons name="footsteps" size={13} /> {club.weeklySteps.toLocaleString(isDe ? 'de-DE' : 'en-US')}{' '}
+                    {isDe ? 'Schritte/Wo.' : 'steps/wk'}
                   </Text>
-                </Pressable>
-              </View>
-
-              <View style={{ flexDirection: 'row', gap: 14, marginTop: 4 }}>
-                <Text style={{ fontSize: 12, fontWeight: '700', color: COLORS.dark }}>
-                  <Ionicons name="footsteps" size={13} /> {club.weeklySteps.toLocaleString()}{' '}
-                  {lang === 'de' ? 'Schritte/Wo.' : 'steps/wk'}
-                </Text>
-                <Text style={{ fontSize: 12, fontWeight: '700', color: COLORS.sage }}>
-                  {club.weeklyPoints.toLocaleString()} {lang === 'de' ? 'Club-Pkt' : 'club pts'}
-                </Text>
-              </View>
-            </Card>
-          );
-        })}
+                  <Text style={{ fontSize: 12, fontWeight: '700', color: COLORS.sage }}>
+                    {club.weeklyPoints.toLocaleString(isDe ? 'de-DE' : 'en-US')} {isDe ? 'Club-Pkt' : 'club pts'}
+                  </Text>
+                </View>
+              </Card>
+            );
+          })
+        )}
 
         {/* Upcoming Joint Runs */}
         <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
@@ -371,10 +486,10 @@ export default function ClubsScreen() {
             >
               <Text style={{ color: COLORS.lime, fontWeight: '800', fontSize: 12 }}>
                 {showCreateEvent
-                  ? lang === 'de'
+                  ? isDe
                     ? 'Schließen'
                     : 'Close'
-                  : lang === 'de'
+                  : isDe
                     ? '+ Lauf planen'
                     : '+ Schedule Run'}
               </Text>
@@ -385,18 +500,18 @@ export default function ClubsScreen() {
         {showCreateEvent && user.clubId && (
           <Card style={{ gap: 10 }}>
             <Text style={{ fontSize: 15, fontWeight: '800', color: COLORS.dark }}>
-              {lang === 'de' ? 'Club-Lauf organisieren' : 'Organize a Club Run'}
+              {isDe ? 'Club-Lauf organisieren' : 'Organize a Club Run'}
             </Text>
             <TextInput
               value={eventTitle}
               onChangeText={setEventTitle}
-              placeholder={lang === 'de' ? '5 km Feierabend-Lauf' : '5K Evening Social Run'}
+              placeholder={isDe ? '5 km Feierabend-Lauf' : '5K Evening Social Run'}
               style={inputStyle}
             />
             <TextInput
               value={eventLocation}
               onChangeText={setEventLocation}
-              placeholder={lang === 'de' ? 'Treffpunkt (z. B. Englischer Garten)' : 'Meeting spot (e.g. Englischer Garten)'}
+              placeholder={isDe ? 'Treffpunkt (z. B. Englischer Garten)' : 'Meeting spot (e.g. Englischer Garten)'}
               style={inputStyle}
             />
             <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
@@ -422,65 +537,79 @@ export default function ClubsScreen() {
                     }}
                   >
                     <Text style={{ fontSize: 12, fontWeight: '800', color: COLORS.dark }}>
-                      {lang === 'de' ? opt.de : opt.en}
+                      {isDe ? opt.de : opt.en}
                     </Text>
                   </Pressable>
                 );
               })}
             </View>
             <Button
-              title={lang === 'de' ? 'Lauf veröffentlichen' : 'Publish Club Run'}
+              title={isDe ? 'Lauf veröffentlichen' : 'Publish Club Run'}
               onPress={handleCreateEvent}
               loading={busy}
               variant="lime"
             />
           </Card>
         )}
-        {events.map((evt) => {
-          const isPast = new Date(evt.dateTime).getTime() <= Date.now();
-          return (
-            <Card key={evt.id} style={{ gap: 8 }}>
-              <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-start', gap: 10 }}>
-                <View style={{ flex: 1 }}>
-                  <Text style={{ fontSize: 15, fontWeight: '800', color: COLORS.dark }}>{evt.title}</Text>
-                  <Text style={{ fontSize: 12, color: COLORS.textSecondary, marginTop: 2 }}>
-                    {evt.clubName} • {evt.location}
-                  </Text>
-                  <Text style={{ fontSize: 11, color: COLORS.sage, marginTop: 2 }}>
-                    {new Date(evt.dateTime).toLocaleDateString()} • {evt.rsvpCount}{' '}
-                    {lang === 'de' ? 'Zusagen' : 'going'}
-                    {evt.sponsorName
-                      ? lang === 'de'
-                        ? ` • Gesponsert von ${evt.sponsorName}`
-                        : ` • Sponsored by ${evt.sponsorName}`
-                      : ''}
-                  </Text>
+
+        {sortedEvents.length === 0 ? (
+          <Card>
+            <Text style={{ fontSize: 13, color: COLORS.textSecondary }}>
+              {isDe
+                ? 'Noch keine gemeinsamen Läufe geplant. Plane oben den ersten Club-Lauf!'
+                : 'No group runs scheduled yet. Use + Schedule Run above to organize one!'}
+            </Text>
+          </Card>
+        ) : (
+          sortedEvents.map((evt) => {
+            const isPast = new Date(evt.dateTime).getTime() <= Date.now();
+            return (
+              <Card key={evt.id} style={{ gap: 8 }}>
+                <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-start', gap: 10 }}>
+                  <View style={{ flex: 1 }}>
+                    <Text style={{ fontSize: 15, fontWeight: '800', color: COLORS.dark }}>{evt.title}</Text>
+                    <Text style={{ fontSize: 12, color: COLORS.textSecondary, marginTop: 2 }}>
+                      {evt.clubName} • {evt.location}
+                    </Text>
+                    <Text style={{ fontSize: 11, color: COLORS.sage, marginTop: 2 }}>
+                      {new Date(evt.dateTime).toLocaleString(isDe ? 'de-DE' : 'en-GB', {
+                        dateStyle: 'medium',
+                        timeStyle: 'short',
+                      })}{' '}
+                      • {evt.rsvpCount} {isDe ? 'Zusagen' : 'going'}
+                      {evt.sponsorName
+                        ? isDe
+                          ? ` • Gesponsert von ${evt.sponsorName}`
+                          : ` • Sponsored by ${evt.sponsorName}`
+                        : ''}
+                    </Text>
+                  </View>
+                  <Pressable
+                    disabled={busy || isPast}
+                    onPress={() => handleRsvp(evt.id)}
+                    style={{
+                      backgroundColor: isPast ? '#EEF1EC' : evt.userRsvped ? COLORS.lime : '#F0F3EC',
+                      opacity: isPast ? 0.65 : 1,
+                      paddingHorizontal: 14,
+                      paddingVertical: 8,
+                      borderRadius: 999,
+                    }}
+                  >
+                    <Text style={{ color: COLORS.dark, fontWeight: '800', fontSize: 12 }}>
+                      {isPast
+                        ? isDe
+                          ? 'Vergangen'
+                          : 'Past'
+                        : evt.userRsvped
+                          ? `✓ ${t('rsvped')}`
+                          : t('rsvp')}
+                    </Text>
+                  </Pressable>
                 </View>
-                <Pressable
-                  disabled={busy || isPast}
-                  onPress={() => handleRsvp(evt.id)}
-                  style={{
-                    backgroundColor: isPast ? '#EEF1EC' : evt.userRsvped ? COLORS.lime : '#F0F3EC',
-                    opacity: isPast ? 0.65 : 1,
-                    paddingHorizontal: 14,
-                    paddingVertical: 8,
-                    borderRadius: 999,
-                  }}
-                >
-                  <Text style={{ color: COLORS.dark, fontWeight: '800', fontSize: 12 }}>
-                    {isPast
-                      ? lang === 'de'
-                        ? 'Vergangen'
-                        : 'Past'
-                      : evt.userRsvped
-                        ? `✓ ${t('rsvped')}`
-                        : t('rsvp')}
-                  </Text>
-                </Pressable>
-              </View>
-            </Card>
-          );
-        })}
+              </Card>
+            );
+          })
+        )}
       </ScrollView>
     </SafeAreaView>
   );

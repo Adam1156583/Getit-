@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useId, useMemo, useRef, useState } from 'react';
 import {
   ALL_PILLARS,
   HabitPillar,
@@ -7,6 +7,7 @@ import {
   PILLAR_LABELS,
   PILLAR_POINTS,
   estimateMonthlyHabitRewards,
+  getErrorMessage,
 } from '@getit/shared';
 import {
   Apple,
@@ -26,7 +27,19 @@ import { supabase } from './lib/supabase';
 
 type LegalModal = 'impressum' | 'privacy' | 'terms' | null;
 
-const CITIES = ['Munich', 'Berlin', 'Hamburg', 'Cologne', 'Frankfurt', 'Heidelberg', 'Other (DE / EU)'];
+const CITIES = [
+  { value: 'Munich', en: 'Munich', de: 'München' },
+  { value: 'Berlin', en: 'Berlin', de: 'Berlin' },
+  { value: 'Hamburg', en: 'Hamburg', de: 'Hamburg' },
+  { value: 'Cologne', en: 'Cologne', de: 'Köln' },
+  { value: 'Frankfurt', en: 'Frankfurt', de: 'Frankfurt' },
+  { value: 'Heidelberg', en: 'Heidelberg', de: 'Heidelberg' },
+  { value: 'Other (DE / EU)', en: 'Other (DE / EU)', de: 'Andere (DE / EU)' },
+] as const;
+
+const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
+const FOCUSABLE_SELECTOR =
+  'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
 
 export default function App() {
   const [lang, setLang] = useState<'en' | 'de'>('en');
@@ -43,7 +56,12 @@ export default function App() {
   const [unsubEmail, setUnsubEmail] = useState('');
   const [unsubBusy, setUnsubBusy] = useState(false);
   const [unsubDone, setUnsubDone] = useState(false);
+  const [unsubError, setUnsubError] = useState<string | null>(null);
   const [legalModal, setLegalModal] = useState<LegalModal>(null);
+  const legalTitleId = useId();
+  const legalDialogRef = useRef<HTMLDivElement | null>(null);
+  const legalCloseBtnRef = useRef<HTMLButtonElement | null>(null);
+  const doiProcessedRef = useRef(false);
   const [calcPillars, setCalcPillars] = useState<HabitPillar[]>(['movement', 'nutrition']);
   const [calcDays, setCalcDays] = useState(5);
 
@@ -57,7 +75,7 @@ export default function App() {
   const [b2bBusy, setB2bBusy] = useState(false);
   const [b2bSubmitted, setB2bSubmitted] = useState(false);
   const [b2bError, setB2bError] = useState<string | null>(null);
-  const [doiStatus, setDoiStatus] = useState<{ confirmed: boolean; city?: string } | null>(null);
+  const [doiStatus, setDoiStatus] = useState<{ confirmed: boolean; city?: string; error?: boolean } | null>(null);
 
   const isDe = lang === 'de';
   const rewardEstimate = useMemo(
@@ -83,35 +101,84 @@ export default function App() {
 
   useEffect(() => {
     refreshCount();
-    if (typeof window !== 'undefined') {
+    if (typeof window !== 'undefined' && !doiProcessedRef.current) {
       const token = new URLSearchParams(window.location.search).get('confirm_waitlist')?.trim();
-      if (token && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(token)) {
-        supabase
-          .rpc('confirm_waitlist_doi', { p_token: token })
-          .then(({ data }) => {
-            const res = data as { confirmed?: boolean; city?: string } | null;
-            setDoiStatus({ confirmed: Boolean(res?.confirmed), city: res?.city });
-          });
-        window.history.replaceState({}, '', window.location.pathname + window.location.hash);
+      if (token) {
+        doiProcessedRef.current = true;
+        if (/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(token)) {
+          supabase
+            .rpc('confirm_waitlist_doi', { p_token: token })
+            .then(
+              ({ data, error: doiErr }) => {
+                if (doiErr) {
+                  setDoiStatus({ confirmed: false, error: true });
+                  return;
+                }
+                const res = data as { confirmed?: boolean; city?: string } | null;
+                setDoiStatus({ confirmed: Boolean(res?.confirmed), city: res?.city });
+                window.history.replaceState({}, '', window.location.pathname + window.location.hash);
+              },
+              () => {
+                setDoiStatus({ confirmed: false, error: true });
+              }
+            );
+        } else {
+          setDoiStatus({ confirmed: false });
+          window.history.replaceState({}, '', window.location.pathname + window.location.hash);
+        }
       }
     }
   }, []);
 
   useEffect(() => {
     if (!legalModal) return;
+    const prevFocused = document.activeElement as HTMLElement | null;
+    legalCloseBtnRef.current?.focus();
+
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
         setLegalModal(null);
+        return;
+      }
+      if (e.key === 'Tab' && legalDialogRef.current) {
+        const focusables = Array.from(
+          legalDialogRef.current.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR)
+        );
+        if (focusables.length === 0) return;
+        const first = focusables[0];
+        const last = focusables[focusables.length - 1];
+        if (e.shiftKey && document.activeElement === first) {
+          e.preventDefault();
+          last.focus();
+        } else if (!e.shiftKey && document.activeElement === last) {
+          e.preventDefault();
+          first.focus();
+        }
       }
     };
     window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
+    return () => {
+      window.removeEventListener('keydown', onKeyDown);
+      prevFocused?.focus?.();
+    };
   }, [legalModal]);
 
   const handleJoinWaitlist = async (e: React.FormEvent) => {
     e.preventDefault();
     setError(null);
     setSubmitted(null);
+    setUnsubDone(false);
+    setUnsubError(null);
+
+    const normalizedEmail = email.trim().toLowerCase();
+    if (!EMAIL_REGEX.test(normalizedEmail)) {
+      setError(
+        isDe
+          ? 'Bitte gib eine gültige E-Mail-Adresse ein.'
+          : 'Please enter a valid email address.'
+      );
+      return;
+    }
 
     if (!age16Plus) {
       setError(
@@ -130,7 +197,6 @@ export default function App() {
       return;
     }
 
-    const normalizedEmail = email.trim().toLowerCase();
     setBusy(true);
     try {
       const { error: insertErr } = await supabase.from('waitlist_signups').insert({
@@ -146,6 +212,11 @@ export default function App() {
       if (insertErr) {
         if (insertErr.code === '23505') {
           setSubmitted('already');
+          void supabase.functions
+            .invoke('waitlist-send-doi', {
+              body: { email: normalizedEmail, lang },
+            })
+            .catch(() => {});
           return;
         }
         throw insertErr;
@@ -158,7 +229,12 @@ export default function App() {
       }).catch(() => {});
       await refreshCount();
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Unable to join waitlist');
+      setError(
+        getErrorMessage(
+          err,
+          isDe ? 'Eintragung auf die Warteliste fehlgeschlagen.' : 'Unable to join waitlist'
+        )
+      );
     } finally {
       setBusy(false);
     }
@@ -166,20 +242,35 @@ export default function App() {
 
   const handleUnsubscribe = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!unsubEmail.trim()) return;
+    const cleaned = unsubEmail.trim().toLowerCase();
+    if (!EMAIL_REGEX.test(cleaned)) {
+      setUnsubError(
+        isDe
+          ? 'Bitte gib eine gültige E-Mail-Adresse ein.'
+          : 'Please enter a valid email address.'
+      );
+      return;
+    }
     setUnsubBusy(true);
     setUnsubDone(false);
+    setUnsubError(null);
     setError(null);
+    setSubmitted(null);
     try {
       const { error: unsubErr } = await supabase.rpc('unsubscribe_waitlist', {
-        p_email: unsubEmail.trim().toLowerCase(),
+        p_email: cleaned,
       });
       if (unsubErr) throw unsubErr;
       setUnsubDone(true);
       setUnsubEmail('');
       await refreshCount();
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Unable to process withdrawal request');
+      setUnsubError(
+        getErrorMessage(
+          err,
+          isDe ? 'Abmeldung konnte nicht verarbeitet werden.' : 'Unable to process withdrawal request'
+        )
+      );
     } finally {
       setUnsubBusy(false);
     }
@@ -190,14 +281,35 @@ export default function App() {
     setB2bError(null);
     setB2bSubmitted(false);
 
-    if (b2bOrgName.trim().length < 2) {
+    if (b2bOrgName.trim().length < 2 || b2bOrgName.trim().length > 120) {
       setB2bError(
         isDe
-          ? 'Bitte einen gültigen Organisationsnamen (mind. 2 Zeichen) angeben.'
-          : 'Please enter a valid organization name (min. 2 characters).'
+          ? 'Bitte einen gültigen Organisationsnamen (2–120 Zeichen) angeben.'
+          : 'Please enter a valid organization name (2–120 characters).'
       );
       return;
     }
+
+    const cleanedEmail = b2bEmail.trim().toLowerCase();
+    if (!EMAIL_REGEX.test(cleanedEmail)) {
+      setB2bError(
+        isDe
+          ? 'Bitte eine gültige geschäftliche E-Mail-Adresse eingeben.'
+          : 'Please enter a valid business email address.'
+      );
+      return;
+    }
+
+    const rawSeats = b2bSeats.trim() === '' ? Number.NaN : Number(b2bSeats);
+    if (!Number.isFinite(rawSeats) || rawSeats < 1 || rawSeats > 100000) {
+      setB2bError(
+        isDe
+          ? 'Geschätzte Plätze müssen zwischen 1 und 100.000 liegen.'
+          : 'Estimated seats must be between 1 and 100,000.'
+      );
+      return;
+    }
+    const parsedSeats = Math.round(rawSeats);
 
     if (!b2bGdprConsent) {
       setB2bError(
@@ -208,13 +320,12 @@ export default function App() {
       return;
     }
 
-    const parsedSeats = Math.max(1, Math.min(100000, Math.round(Number(b2bSeats) || 100)));
     setB2bBusy(true);
     try {
       const { error: b2bErr } = await supabase.from('b2b_inquiries').insert({
         organization_name: b2bOrgName.trim(),
         organization_type: b2bOrgType,
-        contact_email: b2bEmail.trim().toLowerCase(),
+        contact_email: cleanedEmail,
         estimated_seats: parsedSeats,
         gdpr_consent_accepted: true,
         consent_version: LEGAL_POLICY_VERSION,
@@ -226,7 +337,12 @@ export default function App() {
       setB2bEmail('');
       setB2bGdprConsent(false);
     } catch (err) {
-      setB2bError(err instanceof Error ? err.message : 'Unable to send pilot inquiry');
+      setB2bError(
+        getErrorMessage(
+          err,
+          isDe ? 'Pilot-Anfrage konnte nicht gesendet werden.' : 'Unable to send pilot inquiry'
+        )
+      );
     } finally {
       setB2bBusy(false);
     }
@@ -263,9 +379,13 @@ export default function App() {
               ? isDe
                 ? `Wartelisten-Platz (§ 7 UWG Double-Opt-In) für ${doiStatus.city ?? 'EU'} erfolgreich bestätigt!`
                 : `Waitlist registration (§ 7 UWG Double Opt-In) confirmed for ${doiStatus.city ?? 'EU'}!`
-              : isDe
-                ? 'Dieser Bestätigungslink ist ungültig oder die E-Mail wurde bereits gelöscht.'
-                : 'This waitlist confirmation link is invalid or the signup has already been erased.'}
+              : doiStatus.error
+                ? isDe
+                  ? 'Bestätigung aktuell nicht möglich (Netzwerkfehler). Bitte lade die Seite erneut.'
+                  : 'Could not verify waitlist link due to a network error. Please refresh to retry.'
+                : isDe
+                  ? 'Dieser Bestätigungslink ist ungültig oder die E-Mail wurde bereits gelöscht.'
+                  : 'This waitlist confirmation link is invalid or the signup has already been erased.'}
           </div>
         )}
         <div className="mx-auto flex max-w-6xl items-center justify-between px-6 py-4">
@@ -380,7 +500,9 @@ export default function App() {
               <p className="text-xs font-bold uppercase text-sage">
                 {isDe ? 'Dein Punktestand' : 'Points Balance'}
               </p>
-              <p className="text-4xl font-black text-lime mt-1">2,480 pts</p>
+              <p className="text-4xl font-black text-lime mt-1">
+                {isDe ? '2.480 Pkt' : '2,480 pts'}
+              </p>
               <div className="mt-4 space-y-2 text-xs">
                 <div className="flex justify-between">
                   <span>{isDe ? 'Bewegung • 8.200 Schritte' : 'Movement • 8,200 steps'}</span>
@@ -673,6 +795,8 @@ export default function App() {
             <div className="grid gap-3 sm:grid-cols-2">
               <input
                 required
+                minLength={2}
+                maxLength={120}
                 value={b2bOrgName}
                 onChange={(e) => setB2bOrgName(e.target.value)}
                 placeholder="REWE Regional / TU München / Acme GmbH"
@@ -790,8 +914,8 @@ export default function App() {
                 className="rounded-2xl bg-[#1D2E23] border border-[#2B4032] px-4 py-3 text-sm text-canvas outline-none focus:border-lime"
               >
                 {CITIES.map((c) => (
-                  <option key={c} value={c}>
-                    {c}
+                  <option key={c.value} value={c.value}>
+                    {isDe ? c.de : c.en}
                   </option>
                 ))}
               </select>
@@ -834,16 +958,16 @@ export default function App() {
             {submitted === 'new' && (
               <div className="rounded-2xl bg-lime p-4 text-sm font-extrabold text-dark">
                 {isDe
-                  ? 'Du stehst auf der Warteliste! Deine +150 Startpunkte sind für den Beta-Launch reserviert.'
-                  : 'You’re on the waitlist! Your +150 welcome points are reserved for beta launch.'}
+                  ? 'Du stehst auf der Warteliste! Bitte prüfe dein Postfach für den Bestätigungslink (§ 7 UWG Double-Opt-In) — deine +150 Startpunkte warten.'
+                  : 'You’re on the waitlist! Check your email for the § 7 UWG Double Opt-In confirmation link — your +150 welcome points are reserved.'}
               </div>
             )}
 
             {submitted === 'already' && (
               <div className="rounded-2xl bg-[#1D2E23] border border-lime p-4 text-sm font-bold text-lime">
                 {isDe
-                  ? 'Diese E-Mail steht bereits auf unserer Warteliste — wir melden uns zum Start!'
-                  : 'You’re already registered on our waitlist — we’ll email you at launch!'}
+                  ? 'Diese E-Mail steht bereits auf unserer Warteliste — falls noch nicht bestätigt, senden wir den Bestätigungslink erneut!'
+                  : 'You’re already registered on our waitlist — if unconfirmed, we’ve triggered a fresh confirmation link!'}
               </div>
             )}
 
@@ -862,6 +986,7 @@ export default function App() {
               onClick={() => {
                 setShowUnsub((v) => !v);
                 setUnsubDone(false);
+                setUnsubError(null);
               }}
               className="text-xs font-bold text-sage hover:text-lime underline"
             >
@@ -889,6 +1014,9 @@ export default function App() {
                     {unsubBusy ? '...' : isDe ? 'Widerrufen & Löschen' : 'Unsubscribe & Erase'}
                   </button>
                 </div>
+                {unsubError && (
+                  <p className="text-xs font-bold text-red-300">{unsubError}</p>
+                )}
                 {unsubDone && (
                   <p className="text-xs font-bold text-lime">
                     {isDe
@@ -908,7 +1036,11 @@ export default function App() {
           <div className="flex flex-wrap items-center justify-between gap-4">
             <div className="flex items-center gap-2">
               <span className="font-black text-dark">getit!</span>
-              <span>• Get your life together. And get rewarded.</span>
+              <span>
+                {isDe
+                  ? '• Bring dein Leben in Form. Und werd belohnt.'
+                  : '• Get your life together. And get rewarded.'}
+              </span>
             </div>
             <div className="flex flex-wrap gap-5 font-bold">
               <button onClick={() => setLegalModal('impressum')} className="hover:text-dark underline">
@@ -937,12 +1069,16 @@ export default function App() {
           className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4"
         >
           <div
+            ref={legalDialogRef}
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby={legalTitleId}
             onClick={(e) => e.stopPropagation()}
             className="w-full max-w-2xl max-h-[85vh] overflow-y-auto rounded-3xl bg-surface p-6 space-y-4"
           >
             <div className="flex items-center justify-between gap-4 sticky top-0 bg-surface pb-2 border-b border-border">
               <div>
-                <h3 className="text-lg font-black">
+                <h3 id={legalTitleId} className="text-lg font-black">
                   {legalModal === 'impressum'
                     ? 'Impressum (§ 5 DDG)'
                     : legalModal === 'privacy'
@@ -956,6 +1092,7 @@ export default function App() {
                 <p className="text-[11px] font-bold text-muted">Policy {LEGAL_POLICY_VERSION}</p>
               </div>
               <button
+                ref={legalCloseBtnRef}
                 type="button"
                 aria-label={isDe ? 'Schließen' : 'Close'}
                 onClick={() => setLegalModal(null)}

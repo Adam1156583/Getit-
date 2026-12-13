@@ -11,6 +11,17 @@ const landingDist = path.join(repoRoot, 'apps/landing/dist');
 const partnerDist = path.join(repoRoot, 'apps/partner-web/dist');
 const mobileDist = path.join(repoRoot, 'apps/mobile/dist');
 
+function normalizeBasePath(raw) {
+  let b = (raw || '/Getit-/').trim();
+  if (!b.startsWith('/')) b = '/' + b;
+  if (!b.endsWith('/')) b = b + '/';
+  return b;
+}
+
+const basePath = normalizeBasePath(process.env.PAGES_BASE_PATH);
+const appBase = `${basePath}app/`;
+const partnerBase = `${basePath}partner/`;
+
 for (const dir of [landingDist, partnerDist, mobileDist]) {
   if (!fs.existsSync(dir)) {
     throw new Error(`Missing build output directory: ${dir}`);
@@ -26,6 +37,21 @@ fs.cpSync(mobileDist, path.join(outDir, 'app'), { recursive: true });
 
 fs.writeFileSync(path.join(outDir, '.nojekyll'), '', 'utf8');
 
+const restoreSnippet = (expectedPrefix) =>
+  `<script>(function(){try{var p=sessionStorage.getItem('__getit_spa_redirect__');if(p){sessionStorage.removeItem('__getit_spa_redirect__');if(p.indexOf(${JSON.stringify(expectedPrefix)})===0){window.history.replaceState(null,'',p);}}}catch(e){}})();</script>`;
+
+function injectSpaRestore(indexFile, expectedPrefix) {
+  if (!fs.existsSync(indexFile)) return;
+  const html = fs.readFileSync(indexFile, 'utf8');
+  if (html.includes('__getit_spa_redirect__')) return;
+  const patched = html.replace('<head>', `<head>\n    ${restoreSnippet(expectedPrefix)}`);
+  fs.writeFileSync(indexFile, patched, 'utf8');
+}
+
+injectSpaRestore(path.join(outDir, 'index.html'), basePath);
+injectSpaRestore(path.join(outDir, 'partner', 'index.html'), partnerBase);
+injectSpaRestore(path.join(outDir, 'app', 'index.html'), appBase);
+
 const fallbackHtml = `<!doctype html>
 <html lang="en">
   <head>
@@ -34,13 +60,26 @@ const fallbackHtml = `<!doctype html>
     <script>
       (function () {
         var path = window.location.pathname || '/';
-        var base = '/Getit-/';
-        if (path.indexOf('/Getit-/app') === 0) {
-          base = '/Getit-/app/';
-        } else if (path.indexOf('/Getit-/partner') === 0) {
-          base = '/Getit-/partner/';
+        var rootBase = ${JSON.stringify(basePath)};
+        var appBase = ${JSON.stringify(appBase)};
+        var partnerBase = ${JSON.stringify(partnerBase)};
+        var appPrefix = appBase.slice(0, -1);
+        var partnerPrefix = partnerBase.slice(0, -1);
+        var target = rootBase;
+        if (path === appPrefix || path.indexOf(appBase) === 0) {
+          target = appBase;
+        } else if (path === partnerPrefix || path.indexOf(partnerBase) === 0) {
+          target = partnerBase;
         }
-        window.location.replace(base + window.location.search + window.location.hash);
+        try {
+          sessionStorage.setItem(
+            '__getit_spa_redirect__',
+            path + window.location.search + window.location.hash
+          );
+        } catch (e) {}
+        if (path !== target) {
+          window.location.replace(target);
+        }
       })();
     </script>
   </head>
@@ -49,4 +88,4 @@ const fallbackHtml = `<!doctype html>
 `;
 
 fs.writeFileSync(path.join(outDir, '404.html'), fallbackHtml, 'utf8');
-console.log(`Assembled GitHub Pages site at ${outDir}`);
+console.log(`Assembled GitHub Pages site at ${outDir} (base=${basePath})`);

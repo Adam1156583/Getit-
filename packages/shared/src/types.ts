@@ -177,7 +177,7 @@ export interface Reward {
 
 export interface Voucher {
   id: string;
-  userId: string;
+  userId: string | null;
   rewardId: string;
   rewardTitle: string;
   partnerName: string;

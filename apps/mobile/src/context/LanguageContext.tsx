@@ -1,4 +1,4 @@
-import React, { createContext, useContext, useEffect, useState } from 'react';
+import React, { createContext, useContext, useEffect, useRef, useState } from 'react';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { Language, TranslationKey, t as translate } from '@getit/shared';
 
@@ -14,24 +14,35 @@ const STORAGE_KEY = 'getit_lang';
 
 export function LanguageProvider({ children }: { children: React.ReactNode }) {
   const [lang, setLangState] = useState<Language>('en');
+  const userOverrodeRef = useRef(false);
 
   useEffect(() => {
+    let mounted = true;
     AsyncStorage.getItem(STORAGE_KEY)
       .then((saved) => {
-        if (saved === 'en' || saved === 'de') {
+        if (mounted && !userOverrodeRef.current && (saved === 'en' || saved === 'de')) {
           setLangState(saved);
         }
       })
       .catch(() => {});
+    return () => {
+      mounted = false;
+    };
   }, []);
 
   const setLang = (next: Language) => {
+    userOverrodeRef.current = true;
     setLangState(next);
     AsyncStorage.setItem(STORAGE_KEY, next).catch(() => {});
   };
 
   const toggleLang = () => {
-    setLang(lang === 'en' ? 'de' : 'en');
+    userOverrodeRef.current = true;
+    setLangState((prev) => {
+      const next: Language = prev === 'en' ? 'de' : 'en';
+      AsyncStorage.setItem(STORAGE_KEY, next).catch(() => {});
+      return next;
+    });
   };
 
   const t = (key: TranslationKey) => translate(lang, key);

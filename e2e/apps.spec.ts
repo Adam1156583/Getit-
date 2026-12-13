@@ -48,7 +48,7 @@ test.describe('getit! Live End-to-End Browser QA', () => {
 
     // Toggle EN -> DE and verify German copy
     await page.getByRole('button', { name: 'EN', exact: true }).click();
-    await expect(page.getByText('Und werd belohnt.')).toBeVisible();
+    await expect(page.getByText('Und werd belohnt.', { exact: true })).toBeVisible();
     await expect(page.getByText('Vier Bereiche. Du wählst zwei.')).toBeVisible();
     await expect(page.getByText('Interaktiver Prämien-Rechner')).toBeVisible();
     await expect(

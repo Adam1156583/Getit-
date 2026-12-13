@@ -444,7 +444,6 @@ export const api = {
   deleteAccount: async (): Promise<{ deleted: boolean }> => {
     const { data, error } = await supabase.functions.invoke('gdpr-delete-account');
     throwIfError(error);
-    await supabase.auth.signOut();
     return (data ?? { deleted: true }) as { deleted: boolean };
   },
 };

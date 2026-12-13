@@ -54,7 +54,7 @@ export const LEGAL_DOCUMENTS: Record<Language, LegalDocumentBundle> = {
       },
       {
         title: '5. Sub-Processors & Recipients (Art. 28 GDPR)',
-        body: '• Database & Authentication: Supabase Inc. (EU West region eu-west-1, Ireland).\n• Web Hosting: Vercel / EU edge delivery.\n• Optional Premium Subscriptions: Apple App Store, Google Play, and RevenueCat (only if you subscribe to Premium).\nNo personal health or habit data are ever sold to third parties or shared with employers/schools on an individual level.',
+        body: '• Database & Authentication: Supabase Inc. (EU West region eu-west-1, Ireland).\n• Transactional Waitlist Double Opt-In Emails: Resend (processing email & § 7 UWG confirmation link solely upon waitlist signup, under DPA & EU Standard Contractual Clauses).\n• Web Hosting: Vercel / GitHub Pages EU edge delivery.\n• Optional Premium Subscriptions: Apple App Store, Google Play, and RevenueCat (only if you subscribe to Premium).\nNo personal health or habit data are ever sold to third parties or shared with employers/schools on an individual level.',
       },
       {
         title: '6. Retention & Deletion (Art. 17 GDPR)',
@@ -142,7 +142,7 @@ export const LEGAL_DOCUMENTS: Record<Language, LegalDocumentBundle> = {
       },
       {
         title: '5. Auftragsverarbeiter & Empfänger (Art. 28 DSGVO)',
-        body: '• Datenbank & Authentifizierung: Supabase Inc. (EU West, eu-west-1, Irland).\n• Web-Hosting: Vercel / EU-Auslieferung.\n• Optionale Premium-Abos: Apple App Store, Google Play sowie RevenueCat (nur bei Buchung eines Premium-Tarifs).\nEs erfolgt kein Verkauf von Gesundheits- oder Gewohnheitsdaten und keine personenbezogene Weitergabe an Schulen oder Arbeitgeber.',
+        body: '• Datenbank & Authentifizierung: Supabase Inc. (EU West, eu-west-1, Irland).\n• Transaktionale Wartelisten-DOI-E-Mails: Resend (Verarbeitung von E-Mail-Adresse & § 7 UWG Bestätigungslink ausschließlich bei Wartelisten-Eintragung auf Basis von AVV & EU-Standardvertragsklauseln).\n• Web-Hosting: Vercel / GitHub Pages EU-Auslieferung.\n• Optionale Premium-Abos: Apple App Store, Google Play sowie RevenueCat (nur bei Buchung eines Premium-Tarifs).\nEs erfolgt kein Verkauf von Gesundheits- oder Gewohnheitsdaten und keine personenbezogene Weitergabe an Schulen oder Arbeitgeber.',
       },
       {
         title: '6. Speicherdauer & Löschung (Art. 17 DSGVO)',

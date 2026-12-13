@@ -3,7 +3,7 @@ import { ActivityIndicator, Pressable, ScrollView, Text, View } from 'react-nati
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Redirect, useLocalSearchParams, useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
-import { Voucher, VoucherStatus } from '@getit/shared';
+import { Voucher, VoucherStatus, getErrorMessage } from '@getit/shared';
 import { QRVoucherCard } from '../../src/components/QRVoucherCard';
 import { useAuth } from '../../src/context/AuthContext';
 import { useLanguage } from '../../src/context/LanguageContext';
@@ -12,9 +12,10 @@ import { api } from '../../src/services/api';
 import { COLORS } from '../../src/theme/tokens';
 
 export default function VoucherDetailScreen() {
-  const { id } = useLocalSearchParams<{ id: string }>();
+  const { id: rawId } = useLocalSearchParams<{ id?: string | string[] }>();
+  const id = Array.isArray(rawId) ? rawId[0] : rawId;
   const router = useRouter();
-  const { user } = useAuth();
+  const { loading: authLoading, token, user } = useAuth();
   const { lang } = useLanguage();
   const isDe = lang === 'de';
 
@@ -24,7 +25,8 @@ export default function VoucherDetailScreen() {
   const [justRedeemed, setJustRedeemed] = useState(false);
 
   const loadVoucher = useCallback(async () => {
-    if (!user?.id) return;
+    if (!user?.id || !id) return;
+    setLoading(true);
     setErrorMsg(null);
     const res = await api.getMyVouchers(user.id);
     const found = res.vouchers.find((v) => v.id === id) ?? null;
@@ -33,15 +35,15 @@ export default function VoucherDetailScreen() {
 
   useEffect(() => {
     let cancelled = false;
+    setJustRedeemed(false);
     loadVoucher()
       .catch((err: unknown) => {
         if (!cancelled) {
           setErrorMsg(
-            err instanceof Error
-              ? err.message
-              : isDe
-                ? 'Gutschein konnte nicht geladen werden.'
-                : 'Unable to load voucher.'
+            getErrorMessage(
+              err,
+              isDe ? 'Gutschein konnte nicht geladen werden.' : 'Unable to load voucher.'
+            )
           );
         }
       })
@@ -55,7 +57,7 @@ export default function VoucherDetailScreen() {
   }, [loadVoucher]);
 
   useEffect(() => {
-    if (!id) return;
+    if (!id || !user?.id) return;
     const channel = supabase
       .channel(`voucher-${id}`)
       .on(
@@ -94,9 +96,19 @@ export default function VoucherDetailScreen() {
     return () => {
       supabase.removeChannel(channel);
     };
-  }, [id]);
+  }, [id, user?.id]);
 
-  if (!user) {
+  if (authLoading) {
+    return (
+      <SafeAreaView style={{ flex: 1, backgroundColor: COLORS.canvas }}>
+        <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center' }}>
+          <ActivityIndicator size="large" color={COLORS.lime} />
+        </View>
+      </SafeAreaView>
+    );
+  }
+
+  if (!user || !token) {
     return <Redirect href="/(auth)/welcome" />;
   }
 

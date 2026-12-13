@@ -2,6 +2,31 @@ import { Platform } from 'react-native';
 import * as Notifications from 'expo-notifications';
 import { parseReminderTimeHHMM } from '@getit/shared';
 
+const ANDROID_REMINDER_CHANNEL_ID = 'daily-reminders';
+let handlerRegistered = false;
+
+function ensureNotificationSetup(lang: 'en' | 'de') {
+  if (Platform.OS === 'web') return;
+  if (!handlerRegistered) {
+    Notifications.setNotificationHandler({
+      handleNotification: async () => ({
+        shouldShowAlert: true,
+        shouldPlaySound: true,
+        shouldSetBadge: false,
+        shouldShowBanner: true,
+        shouldShowList: true,
+      }),
+    });
+    handlerRegistered = true;
+  }
+  if (Platform.OS === 'android') {
+    Notifications.setNotificationChannelAsync(ANDROID_REMINDER_CHANNEL_ID, {
+      name: lang === 'de' ? 'Tägliche Erinnerungen' : 'Daily Habit Reminders',
+      importance: Notifications.AndroidImportance.DEFAULT,
+    }).catch(() => {});
+  }
+}
+
 export async function scheduleDailyHabitReminder(
   enabled: boolean,
   timeHHMM: string,
@@ -20,6 +45,7 @@ export async function scheduleDailyHabitReminder(
     };
   }
 
+  ensureNotificationSetup(lang);
   await Notifications.cancelAllScheduledNotificationsAsync();
 
   if (!enabled) {
@@ -60,6 +86,7 @@ export async function scheduleDailyHabitReminder(
       type: Notifications.SchedulableTriggerInputTypes.DAILY,
       hour,
       minute,
+      ...(Platform.OS === 'android' ? { channelId: ANDROID_REMINDER_CHANNEL_ID } : {}),
     },
   });
 

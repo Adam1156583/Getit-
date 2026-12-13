@@ -140,17 +140,42 @@ describe('@getit/partner-web analytics helpers', () => {
       {
         id: 'inj-1',
         code: '=CMD|\' /C calc\'!A0',
-        rewardTitle: '+20% Bonus Deal',
-        partnerName: '@EvilOrg',
+        rewardTitle: '\n=HYPERLINK("https://evil.example")',
+        partnerName: '\u00A0+cmd|calc',
         discountLabel: '-15% OFF',
-        redeemedAt: '2026-12-13T10:00:00Z',
+        redeemedAt: '=2026-12-13T10:00:00Z',
         commissionRecordedEur: 1.5,
       },
+      {
+        id: 'inj-2',
+        code: 'GETIT-SAFE-1',
+        rewardTitle: null as unknown as string,
+        partnerName: '@EvilOrg',
+        discountLabel: '+20% Bonus',
+        redeemedAt: undefined as unknown as string,
+        commissionRecordedEur: 2,
+      },
     ]);
-    const dataLine = csv.slice(1).split('\n')[1];
-    expect(dataLine).toContain('"\'=CMD|\' /C calc\'!A0"');
-    expect(dataLine).toContain('"\'+20% Bonus Deal"');
-    expect(dataLine).toContain('"\'@EvilOrg"');
-    expect(dataLine).toContain('"\'-15% OFF"');
+    const lines = csv.slice(1).split('\n');
+    expect(lines[1]).toContain('"\'=CMD|\' /C calc\'!A0"');
+    expect(csv).toContain('"\'\n=HYPERLINK(""https://evil.example"")"');
+    expect(lines[2]).toContain('"\'\u00A0+cmd|calc"');
+    expect(lines[2]).toContain('"\'=2026-12-13T10:00:00Z"');
+    expect(lines[3]).toContain('""');
+    expect(lines[3]).toContain('"\'@EvilOrg"');
+    expect(lines[3]).toContain('"\'+20% Bonus"');
+  });
+
+  it('guards non-finite B2B seat counts against NaN propagation', () => {
+    expect(calculateB2bEstimate('employer', Number.NaN)).toEqual({
+      monthlyEur: 0,
+      annualEur: 0,
+      estimatedHabitsPerMonth: 0,
+    });
+    expect(calculateB2bEstimate('school', Number.POSITIVE_INFINITY)).toEqual({
+      monthlyEur: 0,
+      annualEur: 0,
+      estimatedHabitsPerMonth: 0,
+    });
   });
 });

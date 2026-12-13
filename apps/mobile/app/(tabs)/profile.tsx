@@ -1,11 +1,22 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { Platform, Pressable, ScrollView, Switch, Text, TextInput, View } from 'react-native';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  ActivityIndicator,
+  Platform,
+  Pressable,
+  ScrollView,
+  Share,
+  Switch,
+  Text,
+  TextInput,
+  View,
+} from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Redirect, useFocusEffect, useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import {
   ALL_PILLARS,
   HabitPillar,
+  LedgerEntryType,
   MIN_SELECTED_PILLARS,
   PILLAR_LABELS,
   PillarTargets,
@@ -15,6 +26,7 @@ import {
   WeeklyHabitSummary,
   evaluateUserBadges,
   formatUtcDateKey,
+  getErrorMessage,
   isValidReferralCode,
   normalizeReferralCode,
 } from '@getit/shared';
@@ -28,15 +40,38 @@ import { scheduleDailyHabitReminder } from '../../src/services/notifications';
 import { subscriptionService } from '../../src/services/subscriptionService';
 import { COLORS } from '../../src/theme/tokens';
 
+function formatLedgerType(type: LedgerEntryType, isDe: boolean): string {
+  switch (type) {
+    case 'welcome_bonus':
+      return isDe ? 'Willkommensbonus' : 'Welcome bonus';
+    case 'habit_completion':
+      return isDe ? 'Tagesziel erreicht' : 'Daily goal completed';
+    case 'streak_bonus':
+      return isDe ? 'Serien-Meilenstein' : 'Streak milestone';
+    case 'voucher_redemption':
+      return isDe ? 'Gutschein eingelöst' : 'Voucher redeemed';
+    case 'charity_donation':
+      return isDe ? 'Spende' : 'Charity donation';
+    case 'battle_reward':
+      return isDe ? 'Challenge / Battle' : 'Challenge / Battle';
+    case 'referral_bonus':
+      return isDe ? 'Empfehlungsbonus' : 'Referral bonus';
+    default:
+      return type;
+  }
+}
+
 export default function ProfileScreen() {
   const router = useRouter();
-  const { token, user, setUser, logout } = useAuth();
+  const { loading: authLoading, token, user, setUser, logout } = useAuth();
   const { lang, toggleLang, t } = useLanguage();
+  const isDe = lang === 'de';
 
   const [ledger, setLedger] = useState<PointsLedgerEntry[]>([]);
+  const [voucherCount, setVoucherCount] = useState(0);
   const [exportFullJson, setExportFullJson] = useState<string | null>(null);
   const [confirmDelete, setConfirmDelete] = useState(false);
-  const [busy, setBusy] = useState(false);
+  const [busyAction, setBusyAction] = useState<string | null>(null);
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [referralCode, setReferralCode] = useState<string | null>(user?.referralCode ?? null);
@@ -49,9 +84,33 @@ export default function ProfileScreen() {
   const [editTargets, setEditTargets] = useState<PillarTargets>(
     user?.pillarTargets ?? { movement: 8000, nutrition: 3, sleep: 7.5, screen_time: 180 }
   );
+  const mountedRef = useRef(true);
+  const loadSeqRef = useRef(0);
 
+  const isBusy = busyAction !== null;
   const selectedPillarsKey = user?.selectedPillars.join(',') ?? '';
   const pillarTargetsKey = user ? JSON.stringify(user.pillarTargets) : '';
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
+
+  useEffect(() => {
+    loadSeqRef.current++;
+    setLedger([]);
+    setVoucherCount(0);
+    setExportFullJson(null);
+    setConfirmDelete(false);
+    setFriendCodeInput('');
+    setStatusMsg(null);
+    setErrorMsg(null);
+    setReferralsCount(0);
+    setWeeklySummary(null);
+    setReferralCode(user?.referralCode ?? null);
+  }, [user?.id, user?.referralCode]);
 
   useEffect(() => {
     if (user?.displayName !== undefined) {
@@ -69,13 +128,19 @@ export default function ProfileScreen() {
   }, [user?.id, selectedPillarsKey, pillarTargetsKey]);
 
   const loadLedger = useCallback(async () => {
-    if (!user?.id) return;
-    const [res, refStats, weekly] = await Promise.all([
+    if (!user?.id || !user.onboardingCompleted) return;
+    const seq = ++loadSeqRef.current;
+    const [res, refStats, weekly, myVouchers] = await Promise.all([
       api.getLedger(user.id),
       api.getReferralStats().catch(() => null),
       api.getWeeklySummary().catch(() => null),
+      api.getMyVouchers(user.id).catch(() => null),
     ]);
+    if (!mountedRef.current || seq !== loadSeqRef.current) return;
     setLedger(res.entries);
+    if (myVouchers) {
+      setVoucherCount(myVouchers.vouchers.length);
+    }
     if (refStats) {
       setReferralCode(refStats.referralCode);
       setReferralsCount(refStats.referralsCount);
@@ -83,13 +148,14 @@ export default function ProfileScreen() {
     if (weekly) {
       setWeeklySummary(weekly);
     }
-  }, [user?.id]);
+  }, [user?.id, user?.onboardingCompleted]);
 
   const badges = useMemo(() => {
     if (!user) return [];
-    const redemptionsCount = ledger.filter(
+    const ledgerRedemptions = ledger.filter(
       (e) => e.type === 'voucher_redemption' || e.type === 'charity_donation'
     ).length;
+    const redemptionsCount = Math.max(ledgerRedemptions, voucherCount);
     return evaluateUserBadges({
       streakCount: user.streakCount,
       longestStreak: user.longestStreak,
@@ -100,7 +166,7 @@ export default function ProfileScreen() {
       redemptionsCount,
       weeklyActiveDays: weeklySummary?.activeDays ?? 0,
     });
-  }, [user, ledger, referralsCount, weeklySummary]);
+  }, [user, ledger, voucherCount, referralsCount, weeklySummary]);
 
   const unlockedBadgesCount = badges.filter((b) => b.unlocked).length;
   const totalEarned = ledger.filter((e) => e.delta > 0).reduce((sum, e) => sum + e.delta, 0);
@@ -113,9 +179,26 @@ export default function ProfileScreen() {
 
   useFocusEffect(
     useCallback(() => {
-      loadLedger().catch(() => {});
-    }, [loadLedger, user?.pointsBalance])
+      if (!user?.id || !user.onboardingCompleted) return;
+      loadLedger().catch((err: unknown) => {
+        if (mountedRef.current) {
+          setErrorMsg(
+            getErrorMessage(err, isDe ? 'Punkteverlauf konnte nicht geladen werden.' : 'Unable to load profile stats')
+          );
+        }
+      });
+    }, [loadLedger, user?.id, user?.onboardingCompleted, user?.pointsBalance, isDe])
   );
+
+  if (authLoading) {
+    return (
+      <SafeAreaView style={{ flex: 1, backgroundColor: COLORS.canvas }}>
+        <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center' }}>
+          <ActivityIndicator size="large" color={COLORS.lime} />
+        </View>
+      </SafeAreaView>
+    );
+  }
 
   if (!user || !token) {
     return <Redirect href="/(auth)/welcome" />;
@@ -125,111 +208,147 @@ export default function ProfileScreen() {
   }
 
   const handleUseFreeze = async () => {
-    setBusy(true);
+    if (isBusy) return;
+    setBusyAction('freeze');
     setStatusMsg(null);
     setErrorMsg(null);
     try {
       const res = await api.useStreakFreeze();
+      if (!mountedRef.current) return;
       setUser(res.user);
-      setStatusMsg('Streak freeze activated for today!');
+      setStatusMsg(isDe ? 'Streak-Schutz für heute aktiviert!' : 'Streak freeze activated for today!');
     } catch (e: unknown) {
-      setErrorMsg(e instanceof Error ? e.message : 'Unable to use streak freeze');
+      if (mountedRef.current) {
+        setErrorMsg(getErrorMessage(e, isDe ? 'Streak-Schutz fehlgeschlagen.' : 'Unable to use streak freeze'));
+      }
     } finally {
-      setBusy(false);
+      if (mountedRef.current) setBusyAction(null);
     }
   };
 
   const handleSubscriptionChange = async (tier: SubscriptionTier) => {
-    setBusy(true);
+    if (isBusy || tier === user.tier) return;
+    setBusyAction('sub');
     setStatusMsg(null);
     setErrorMsg(null);
     try {
       const updatedUser = await subscriptionService.purchaseTier(tier);
+      if (!mountedRef.current) return;
       setUser(updatedUser);
       setStatusMsg(
         tier === 'free'
-          ? lang === 'de'
+          ? isDe
             ? 'Abo erfolgreich gekündigt (§ 312k BGB). Dein Konto nutzt wieder die kostenlose Basis-Version.'
             : 'Subscription cancelled (§ 312k BGB). Your account has been switched back to the Free tier.'
-          : `Plan switched to ${TIER_CONFIG[tier].label} (${subscriptionService.providerName})`
+          : isDe
+            ? `Tarif gewechselt zu ${TIER_CONFIG[tier].label} (${subscriptionService.providerName})`
+            : `Plan switched to ${TIER_CONFIG[tier].label} (${subscriptionService.providerName})`
       );
     } catch (e: unknown) {
-      setErrorMsg(e instanceof Error ? e.message : 'Unable to switch subscription tier');
+      if (mountedRef.current) {
+        setErrorMsg(getErrorMessage(e, isDe ? 'Tarifwechsel fehlgeschlagen.' : 'Unable to switch subscription tier'));
+      }
     } finally {
-      setBusy(false);
+      if (mountedRef.current) setBusyAction(null);
     }
   };
 
   const handleRestorePurchases = async () => {
-    setBusy(true);
+    if (isBusy) return;
+    setBusyAction('restore');
     setStatusMsg(null);
     setErrorMsg(null);
     try {
       const restored = await subscriptionService.restorePurchases(user.id);
+      if (!mountedRef.current) return;
       setUser(restored);
       setStatusMsg(
-        lang === 'de'
+        isDe
           ? `Käufe synchronisiert: Aktiver Tarif ist ${TIER_CONFIG[restored.tier].label}.`
           : `Purchases synced: Active plan is ${TIER_CONFIG[restored.tier].label}.`
       );
     } catch (e: unknown) {
-      setErrorMsg(e instanceof Error ? e.message : 'Unable to restore purchases');
+      if (mountedRef.current) {
+        setErrorMsg(getErrorMessage(e, isDe ? 'Käufe konnten nicht synchronisiert werden.' : 'Unable to restore purchases'));
+      }
     } finally {
-      setBusy(false);
+      if (mountedRef.current) setBusyAction(null);
     }
   };
 
   const handleSaveDisplayName = async () => {
-    setBusy(true);
+    if (isBusy) return;
+    setBusyAction('name');
     setStatusMsg(null);
     setErrorMsg(null);
     try {
       const res = await api.updateDisplayName(editDisplayName);
+      if (!mountedRef.current) return;
       setUser(res.user);
       setStatusMsg(
-        lang === 'de'
+        isDe
           ? 'Anzeigename gemäß Art. 16 DSGVO berichtigt!'
           : 'Display name updated (GDPR Art. 16 Rectification)!'
       );
     } catch (e: unknown) {
-      setErrorMsg(e instanceof Error ? e.message : 'Unable to update display name');
+      if (mountedRef.current) {
+        setErrorMsg(getErrorMessage(e, isDe ? 'Anzeigename konnte nicht gespeichert werden.' : 'Unable to update display name'));
+      }
     } finally {
-      setBusy(false);
+      if (mountedRef.current) setBusyAction(null);
     }
   };
 
   const handleRevokeAllHealth = async () => {
-    setBusy(true);
+    if (isBusy) return;
+    setBusyAction('revoke_all');
     setStatusMsg(null);
     setErrorMsg(null);
     try {
       const res = await api.revokeAllHealthConsents();
+      if (!mountedRef.current) return;
       setUser(res.user);
       setStatusMsg(
-        lang === 'de'
+        isDe
           ? 'Alle Gesundheitsdaten-Einwilligungen widerrufen (Art. 7 Abs. 3 DSGVO).'
           : 'All health-data permissions revoked with immediate effect (GDPR Art. 7(3)).'
       );
     } catch (e: unknown) {
-      setErrorMsg(e instanceof Error ? e.message : 'Unable to revoke health permissions');
+      if (mountedRef.current) {
+        setErrorMsg(getErrorMessage(e, isDe ? 'Widerruf fehlgeschlagen.' : 'Unable to revoke health permissions'));
+      }
     } finally {
-      setBusy(false);
+      if (mountedRef.current) setBusyAction(null);
     }
   };
 
   const handleReminderUpdate = async (enabled: boolean, timeHHMM: string) => {
-    setBusy(true);
+    if (isBusy) return;
+    setBusyAction('reminder');
     setStatusMsg(null);
     setErrorMsg(null);
     try {
+      let notif = { scheduled: false, message: '' };
+      if (Platform.OS !== 'web' && enabled) {
+        notif = await scheduleDailyHabitReminder(true, timeHHMM, lang);
+        if (!notif.scheduled) {
+          if (mountedRef.current) setErrorMsg(notif.message);
+          return;
+        }
+      }
       const res = await api.updateReminderSettings(user.id, enabled, timeHHMM);
+      if (!mountedRef.current) return;
       setUser(res.user);
-      const notif = await scheduleDailyHabitReminder(enabled, timeHHMM, lang);
-      setStatusMsg(notif.message);
+      if (Platform.OS === 'web' || !enabled) {
+        notif = await scheduleDailyHabitReminder(enabled, timeHHMM, lang);
+      }
+      if (mountedRef.current) setStatusMsg(notif.message);
     } catch (e: unknown) {
-      setErrorMsg(e instanceof Error ? e.message : 'Unable to update reminder settings');
+      if (mountedRef.current) {
+        setErrorMsg(getErrorMessage(e, isDe ? 'Erinnerungen konnten nicht gespeichert werden.' : 'Unable to update reminder settings'));
+      }
     } finally {
-      setBusy(false);
+      if (mountedRef.current) setBusyAction(null);
     }
   };
 
@@ -240,49 +359,65 @@ export default function ProfileScreen() {
   };
 
   const handleSaveHabitPreferences = async () => {
+    if (isBusy) return;
     if (editPillars.length < MIN_SELECTED_PILLARS) {
-      setErrorMsg(`Select at least ${MIN_SELECTED_PILLARS} habit pillars.`);
+      setErrorMsg(
+        isDe
+          ? `Bitte mindestens ${MIN_SELECTED_PILLARS} Bereiche auswählen.`
+          : `Select at least ${MIN_SELECTED_PILLARS} habit pillars.`
+      );
       return;
     }
-    setBusy(true);
+    setBusyAction('prefs');
     setStatusMsg(null);
     setErrorMsg(null);
     try {
       const res = await api.updateHabitPreferences(editPillars, editTargets);
+      if (!mountedRef.current) return;
       setUser(res.user);
-      await loadLedger().catch(() => {});
-      setStatusMsg(lang === 'de' ? 'Tagesziele gespeichert!' : 'Habit pillars & daily targets updated!');
+      loadLedger().catch(() => {});
+      setStatusMsg(isDe ? 'Tagesziele gespeichert!' : 'Habit pillars & daily targets updated!');
     } catch (e: unknown) {
-      setErrorMsg(e instanceof Error ? e.message : 'Unable to save habit preferences');
+      if (mountedRef.current) {
+        setErrorMsg(getErrorMessage(e, isDe ? 'Ziele konnten nicht gespeichert werden.' : 'Unable to save habit preferences'));
+      }
     } finally {
-      setBusy(false);
+      if (mountedRef.current) setBusyAction(null);
     }
   };
 
   const handleTogglePermission = async (pillar: keyof typeof user.healthPermissions, value: boolean) => {
-    setBusy(true);
+    if (isBusy) return;
+    setBusyAction(`perm:${pillar}`);
+    setStatusMsg(null);
     setErrorMsg(null);
     try {
       const next = { ...user.healthPermissions, [pillar]: value };
       const res = await api.updateGdprPermissions(user.id, next);
-      setUser(res.user);
+      if (mountedRef.current) setUser(res.user);
     } catch (e: unknown) {
-      setErrorMsg(e instanceof Error ? e.message : 'Unable to update health permission');
+      if (mountedRef.current) {
+        setErrorMsg(getErrorMessage(e, isDe ? 'Einwilligung konnte nicht geändert werden.' : 'Unable to update health permission'));
+      }
     } finally {
-      setBusy(false);
+      if (mountedRef.current) setBusyAction(null);
     }
   };
 
   const handleExport = async () => {
-    setBusy(true);
+    if (isBusy) return;
+    setBusyAction('export');
+    setStatusMsg(null);
     setErrorMsg(null);
     try {
       const data = await api.exportGdprData();
-      setExportFullJson(JSON.stringify(data, null, 2));
+      if (mountedRef.current) setExportFullJson(JSON.stringify(data, null, 2));
     } catch (e: unknown) {
-      setErrorMsg(e instanceof Error ? e.message : 'Unable to export GDPR data');
+      if (mountedRef.current) {
+        setErrorMsg(getErrorMessage(e, isDe ? 'DSGVO-Export fehlgeschlagen.' : 'Unable to export GDPR data'));
+      }
     } finally {
-      setBusy(false);
+      if (mountedRef.current) setBusyAction(null);
     }
   };
 
@@ -293,8 +428,10 @@ export default function ProfileScreen() {
     const link = document.createElement('a');
     link.href = url;
     link.download = `getit-gdpr-export-${new Date().toISOString().slice(0, 10)}.json`;
+    document.body.appendChild(link);
     link.click();
-    URL.revokeObjectURL(url);
+    document.body.removeChild(link);
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
   };
 
   const handleCopyExportJson = async () => {
@@ -303,71 +440,107 @@ export default function ProfileScreen() {
     }
     try {
       await navigator.clipboard.writeText(exportFullJson);
-      setStatusMsg(lang === 'de' ? 'Vollständiger DSGVO-Export kopiert!' : 'Full GDPR JSON copied to clipboard!');
+      setStatusMsg(isDe ? 'Vollständiger DSGVO-Export kopiert!' : 'Full GDPR JSON copied to clipboard!');
     } catch (e: unknown) {
-      setErrorMsg(e instanceof Error ? e.message : 'Clipboard copy failed');
+      setErrorMsg(getErrorMessage(e, isDe ? 'Kopieren fehlgeschlagen.' : 'Clipboard copy failed'));
+    }
+  };
+
+  const handleShareExportJson = async () => {
+    if (!exportFullJson) return;
+    try {
+      await Share.share({
+        title: `getit-gdpr-export-${new Date().toISOString().slice(0, 10)}.json`,
+        message: exportFullJson,
+      });
+    } catch (e: unknown) {
+      setErrorMsg(getErrorMessage(e, isDe ? 'Teilen fehlgeschlagen.' : 'Share failed'));
     }
   };
 
   const handleDelete = async () => {
-    setBusy(true);
+    if (isBusy) return;
+    setBusyAction('delete');
+    setStatusMsg(null);
     setErrorMsg(null);
     try {
       await api.deleteAccount();
       await logout();
       router.replace('/(auth)/welcome');
     } catch (e: unknown) {
-      setErrorMsg(e instanceof Error ? e.message : 'Unable to delete account');
-    } finally {
-      setBusy(false);
+      if (mountedRef.current) {
+        setErrorMsg(getErrorMessage(e, isDe ? 'Konto konnte nicht gelöscht werden.' : 'Unable to delete account'));
+        setBusyAction(null);
+      }
     }
   };
 
-  const handleCopyReferralCode = async () => {
-    if (!referralCode || Platform.OS !== 'web' || typeof navigator === 'undefined' || !navigator.clipboard) {
+  const handleShareOrCopyReferralCode = async () => {
+    if (!referralCode) return;
+    if (Platform.OS === 'web') {
+      if (typeof navigator === 'undefined' || !navigator.clipboard) return;
+      try {
+        await navigator.clipboard.writeText(referralCode);
+        setStatusMsg(isDe ? 'Einladungscode kopiert!' : 'Referral code copied!');
+      } catch {
+        setErrorMsg(isDe ? 'Kopieren fehlgeschlagen.' : 'Clipboard copy failed');
+      }
       return;
     }
     try {
-      await navigator.clipboard.writeText(referralCode);
-      setStatusMsg(lang === 'de' ? 'Einladungscode kopiert!' : 'Referral code copied!');
+      await Share.share({
+        message: isDe
+          ? `Mach mit bei getit! Nutze meinen Empfehlungscode ${referralCode} für +75 Startpunkte.`
+          : `Join me on getit! Use my invite code ${referralCode} to get +75 bonus points.`,
+      });
     } catch {
-      setErrorMsg('Clipboard copy failed');
+      // User dismissed share sheet
     }
   };
 
   const handleApplyReferralCode = async () => {
+    if (isBusy) return;
     const normalized = normalizeReferralCode(friendCodeInput);
     if (!isValidReferralCode(normalized)) {
       setErrorMsg(
-        lang === 'de'
+        isDe
           ? 'Bitte einen gültigen Code im Format GETIT-XXXXXX eingeben.'
           : 'Please enter a valid code in GETIT-XXXXXX format.'
       );
       return;
     }
-    setBusy(true);
+    setBusyAction('referral');
     setStatusMsg(null);
     setErrorMsg(null);
     try {
       const res = await api.applyReferralCode(normalized);
+      if (!mountedRef.current) return;
       setUser(res.user);
       setFriendCodeInput('');
       await loadLedger();
       setStatusMsg(
-        lang === 'de'
+        isDe
           ? `+${res.bonusAwarded} Pkt Empfehlungsbonus erhalten (${res.referrerName})!`
           : `+${res.bonusAwarded} pts referral bonus earned from ${res.referrerName}!`
       );
     } catch (e: unknown) {
-      setErrorMsg(e instanceof Error ? e.message : 'Unable to apply referral code');
+      if (mountedRef.current) {
+        setErrorMsg(getErrorMessage(e, isDe ? 'Code konnte nicht eingelöst werden.' : 'Unable to apply referral code'));
+      }
     } finally {
-      setBusy(false);
+      if (mountedRef.current) setBusyAction(null);
     }
   };
 
   const handleLogout = async () => {
-    await logout();
-    router.replace('/(auth)/welcome');
+    if (isBusy) return;
+    setBusyAction('logout');
+    try {
+      await logout();
+      router.replace('/(auth)/welcome');
+    } finally {
+      if (mountedRef.current) setBusyAction(null);
+    }
   };
 
   return (
@@ -377,7 +550,7 @@ export default function ProfileScreen() {
           <View>
             <Text style={{ fontSize: 24, fontWeight: '900', color: COLORS.dark }}>{user.displayName}</Text>
             <Text style={{ fontSize: 12, color: COLORS.textSecondary }}>
-              {user.email} • 16+ Verified • {user.euRegion}
+              {user.email} • {isDe ? '16+ Verifiziert' : '16+ Verified'} • {user.euRegion}
             </Text>
           </View>
           <Pressable
@@ -409,25 +582,32 @@ export default function ProfileScreen() {
             <Card variant="dark" style={{ gap: 10 }}>
               <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
                 <View>
-                  <Text style={{ color: COLORS.sage, fontSize: 12, fontWeight: '700' }}>STREAK PROTECTION</Text>
+                  <Text style={{ color: COLORS.sage, fontSize: 12, fontWeight: '700' }}>
+                    {isDe ? 'SERIEN-SCHUTZ' : 'STREAK PROTECTION'}
+                  </Text>
                   <Text style={{ color: COLORS.textOnDark, fontSize: 20, fontWeight: '900' }}>
-                    {user.streakCount} days (best: {user.longestStreak})
+                    {isDe
+                      ? `${user.streakCount} Tage (Rekord: ${user.longestStreak})`
+                      : `${user.streakCount} days (best: ${user.longestStreak})`}
                   </Text>
                 </View>
-                <LimeBadge label={`${user.streakFreezesRemaining} freezes left`} />
+                <LimeBadge
+                  label={`${user.streakFreezesRemaining} ${t('freezesLeft')}`}
+                />
               </View>
               <Button
                 title={
                   protectedToday
-                    ? lang === 'de'
+                    ? isDe
                       ? 'Heute bereits geschützt ✓'
                       : 'Today is already protected ✓'
-                    : lang === 'de'
+                    : isDe
                       ? 'Streak-Schutz heute nutzen'
                       : 'Use Streak Freeze Today'
                 }
                 onPress={handleUseFreeze}
-                disabled={busy || protectedToday || user.streakFreezesRemaining <= 0}
+                loading={busyAction === 'freeze'}
+                disabled={isBusy || protectedToday || user.streakFreezesRemaining <= 0}
                 variant="lime"
               />
             </Card>
@@ -441,7 +621,7 @@ export default function ProfileScreen() {
             <LimeBadge label={TIER_CONFIG[user.tier].label} variant={user.adFree ? 'lime' : 'muted'} />
           </View>
           <Text style={{ fontSize: 12, color: COLORS.textSecondary, lineHeight: 18 }}>
-            {lang === 'de'
+            {isDe
               ? 'Die Basis-App bleibt dauerhaft kostenlos. Monatlich (2,99 €/Mon., inkl. MwSt.) & Jährlich (24,99 €/Jahr, inkl. MwSt.) bieten Werbefreiheit + 3 monatliche Streak-Freezes. Minderjährige (16–17) benötigen die Einwilligung der Erziehungsberechtigten (§§ 107, 110 BGB). 14 Tage Widerrufsrecht (§ 355 BGB).'
               : 'Core habits & rewards stay free forever. Monthly (€2.99/mo, incl. VAT) & Annual (€24.99/yr, incl. VAT) include an ad-free experience + 3 monthly streak freezes. Minors aged 16–17 require guardian consent for paid plans (§§ 107, 110 BGB). 14-day withdrawal right (§ 355 BGB).'}
           </Text>
@@ -452,7 +632,7 @@ export default function ProfileScreen() {
               return (
                 <Pressable
                   key={tierKey}
-                  disabled={busy}
+                  disabled={isBusy || active}
                   onPress={() => handleSubscriptionChange(tierKey)}
                   style={{
                     flex: 1,
@@ -470,7 +650,7 @@ export default function ProfileScreen() {
                   <Text style={{ color: active ? COLORS.textOnDark : COLORS.textSecondary, fontSize: 12, marginTop: 2 }}>
                     {cfg.priceEur === 0
                       ? '€0'
-                      : `€${cfg.priceEur}/${cfg.interval === 'month' ? 'mo' : 'yr'} (${lang === 'de' ? 'inkl. MwSt.' : 'incl. VAT'})`}
+                      : `€${cfg.priceEur}/${cfg.interval === 'month' ? (isDe ? 'Mon.' : 'mo') : isDe ? 'Jahr' : 'yr'} (${isDe ? 'inkl. MwSt.' : 'incl. VAT'})`}
                   </Text>
                 </Pressable>
               );
@@ -479,16 +659,18 @@ export default function ProfileScreen() {
           <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
             {user.tier !== 'free' && (
               <Button
-                title={lang === 'de' ? 'Abo hier kündigen (§ 312k BGB)' : 'Cancel Subscription (§ 312k BGB)'}
+                title={isDe ? 'Abo hier kündigen (§ 312k BGB)' : 'Cancel Subscription (§ 312k BGB)'}
                 onPress={() => handleSubscriptionChange('free')}
-                disabled={busy}
+                loading={busyAction === 'sub'}
+                disabled={isBusy}
                 variant="danger"
               />
             )}
             <Button
-              title={lang === 'de' ? 'Käufe wiederherstellen' : 'Restore Purchases'}
+              title={isDe ? 'Käufe wiederherstellen' : 'Restore Purchases'}
               onPress={handleRestorePurchases}
-              disabled={busy}
+              loading={busyAction === 'restore'}
+              disabled={isBusy}
               variant="outline"
             />
           </View>
@@ -498,7 +680,7 @@ export default function ProfileScreen() {
         <Card style={{ gap: 12 }}>
           <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
             <Text style={{ fontSize: 17, fontWeight: '800', color: COLORS.dark }}>
-              {lang === 'de' ? 'Erfolge & Abzeichen' : 'Achievements & Badges'}
+              {isDe ? 'Erfolge & Abzeichen' : 'Achievements & Badges'}
             </Text>
             <LimeBadge
               label={`${unlockedBadgesCount} / ${badges.length}`}
@@ -528,7 +710,7 @@ export default function ProfileScreen() {
                     color: badge.unlocked ? COLORS.lime : COLORS.dark,
                   }}
                 >
-                  {lang === 'de' ? badge.titleDe : badge.titleEn}
+                  {isDe ? badge.titleDe : badge.titleEn}
                 </Text>
                 <Text
                   style={{
@@ -536,7 +718,7 @@ export default function ProfileScreen() {
                     color: badge.unlocked ? COLORS.textOnDark : COLORS.textSecondary,
                   }}
                 >
-                  {lang === 'de' ? badge.descDe : badge.descEn}
+                  {isDe ? badge.descDe : badge.descEn}
                 </Text>
               </View>
             ))}
@@ -547,15 +729,15 @@ export default function ProfileScreen() {
         <Card style={{ gap: 10 }}>
           <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
             <Text style={{ fontSize: 17, fontWeight: '800', color: COLORS.dark }}>
-              {lang === 'de' ? 'Freunde einladen (+75 Pkt)' : 'Invite Friends (+75 pts each)'}
+              {isDe ? 'Freunde einladen (+75 Pkt)' : 'Invite Friends (+75 pts each)'}
             </Text>
             <LimeBadge
-              label={lang === 'de' ? `${referralsCount} eingeladen` : `${referralsCount} invited`}
+              label={isDe ? `${referralsCount} eingeladen` : `${referralsCount} invited`}
               variant="dark"
             />
           </View>
           <Text style={{ fontSize: 12, color: COLORS.textSecondary }}>
-            {lang === 'de'
+            {isDe
               ? 'Teile deinen Code: Du und dein Freund erhalten je +75 Punkte.'
               : 'Share your personal invite code: both you and your friend earn +75 bonus points.'}
           </Text>
@@ -573,19 +755,23 @@ export default function ProfileScreen() {
                 paddingVertical: 10,
               }}
             >
-              <Text style={{ fontSize: 16, fontWeight: '900', letterSpacing: 1.2, color: COLORS.dark }}>
+              <Text selectable style={{ fontSize: 16, fontWeight: '900', letterSpacing: 1.2, color: COLORS.dark }}>
                 {referralCode}
               </Text>
-              {Platform.OS === 'web' && (
-                <Pressable
-                  onPress={handleCopyReferralCode}
-                  style={{ backgroundColor: COLORS.dark, paddingHorizontal: 12, paddingVertical: 6, borderRadius: 999 }}
-                >
-                  <Text style={{ color: COLORS.lime, fontWeight: '800', fontSize: 11 }}>
-                    {lang === 'de' ? 'Kopieren' : 'Copy'}
-                  </Text>
-                </Pressable>
-              )}
+              <Pressable
+                onPress={handleShareOrCopyReferralCode}
+                style={{ backgroundColor: COLORS.dark, paddingHorizontal: 12, paddingVertical: 6, borderRadius: 999 }}
+              >
+                <Text style={{ color: COLORS.lime, fontWeight: '800', fontSize: 11 }}>
+                  {Platform.OS === 'web'
+                    ? isDe
+                      ? 'Kopieren'
+                      : 'Copy'
+                    : isDe
+                      ? 'Teilen'
+                      : 'Share'}
+                </Text>
+              </Pressable>
             </View>
           )}
           {!user.referredBy && (
@@ -608,9 +794,10 @@ export default function ProfileScreen() {
                 }}
               />
               <Button
-                title={lang === 'de' ? 'Einlösen' : 'Claim'}
+                title={isDe ? 'Einlösen' : 'Claim'}
                 onPress={handleApplyReferralCode}
-                loading={busy}
+                loading={busyAction === 'referral'}
+                disabled={isBusy}
                 variant="lime"
               />
             </View>
@@ -622,8 +809,8 @@ export default function ProfileScreen() {
           <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8 }}>
             <Text style={{ fontSize: 17, fontWeight: '800', color: COLORS.dark }}>{t('pointsLedger')}</Text>
             <View style={{ flexDirection: 'row', gap: 6 }}>
-              <LimeBadge label={`+${totalEarned} pts`} variant="lime" />
-              <LimeBadge label={`-${totalSpent} pts`} variant="muted" />
+              <LimeBadge label={`+${totalEarned} ${isDe ? 'Pkt' : 'pts'}`} variant="lime" />
+              <LimeBadge label={`-${totalSpent} ${isDe ? 'Pkt' : 'pts'}`} variant="muted" />
             </View>
           </View>
           <View style={{ flexDirection: 'row', gap: 8 }}>
@@ -649,7 +836,7 @@ export default function ProfileScreen() {
                   }}
                 >
                   <Text style={{ fontSize: 12, fontWeight: '800', color: active ? COLORS.lime : COLORS.dark }}>
-                    {lang === 'de' ? opt.de : opt.en}
+                    {isDe ? opt.de : opt.en}
                   </Text>
                 </Pressable>
               );
@@ -657,7 +844,7 @@ export default function ProfileScreen() {
           </View>
           {filteredLedger.length === 0 ? (
             <Text style={{ fontSize: 12, color: COLORS.textSecondary, paddingVertical: 6 }}>
-              {lang === 'de'
+              {isDe
                 ? 'Keine Buchungen für diesen Filter vorhanden.'
                 : 'No points entries match this filter yet.'}
             </Text>
@@ -677,7 +864,8 @@ export default function ProfileScreen() {
                 <View style={{ flex: 1, paddingRight: 10 }}>
                   <Text style={{ fontSize: 13, fontWeight: '700', color: COLORS.dark }}>{entry.description}</Text>
                   <Text style={{ fontSize: 11, color: COLORS.textSecondary }}>
-                    {entry.type} • {new Date(entry.createdAt).toLocaleDateString()}
+                    {formatLedgerType(entry.type, isDe)} •{' '}
+                    {new Date(entry.createdAt).toLocaleDateString(isDe ? 'de-DE' : 'en-GB')}
                   </Text>
                 </View>
                 <Text
@@ -687,7 +875,7 @@ export default function ProfileScreen() {
                     color: entry.delta >= 0 ? COLORS.success : COLORS.dark,
                   }}
                 >
-                  {entry.delta >= 0 ? `+${entry.delta}` : entry.delta} pts
+                  {entry.delta >= 0 ? `+${entry.delta}` : entry.delta} {isDe ? 'Pkt' : 'pts'}
                 </Text>
               </View>
             ))
@@ -697,7 +885,7 @@ export default function ProfileScreen() {
         {/* Habit Pillars & Daily Goals Editor */}
         <Card style={{ gap: 12 }}>
           <Text style={{ fontSize: 17, fontWeight: '800', color: COLORS.dark }}>
-            {lang === 'de' ? 'Bereiche & Tagesziele anpassen' : 'Habit Pillars & Daily Goals'}
+            {isDe ? 'Bereiche & Tagesziele anpassen' : 'Habit Pillars & Daily Goals'}
           </Text>
           <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
             {ALL_PILLARS.map((p) => {
@@ -725,7 +913,9 @@ export default function ProfileScreen() {
 
           <View style={{ gap: 6 }}>
             <Text style={{ fontSize: 12, fontWeight: '700', color: COLORS.textSecondary }}>
-              Movement target (steps/day): {editTargets.movement}
+              {isDe
+                ? `Bewegungsziel (Schritte/Tag): ${editTargets.movement}`
+                : `Movement target (steps/day): ${editTargets.movement}`}
             </Text>
             <View style={{ flexDirection: 'row', gap: 8 }}>
               {[6000, 8000, 10000].map((v) => (
@@ -747,7 +937,9 @@ export default function ProfileScreen() {
 
           <View style={{ gap: 6 }}>
             <Text style={{ fontSize: 12, fontWeight: '700', color: COLORS.textSecondary }}>
-              Sleep target (hrs/night): {editTargets.sleep}
+              {isDe
+                ? `Schlafziel (Std./Nacht): ${editTargets.sleep}`
+                : `Sleep target (hrs/night): ${editTargets.sleep}`}
             </Text>
             <View style={{ flexDirection: 'row', gap: 8 }}>
               {[7, 7.5, 8].map((v) => (
@@ -769,7 +961,9 @@ export default function ProfileScreen() {
 
           <View style={{ gap: 6 }}>
             <Text style={{ fontSize: 12, fontWeight: '700', color: COLORS.textSecondary }}>
-              Screen Time limit (min/day): {editTargets.screen_time}
+              {isDe
+                ? `Bildschirmzeit-Limit (Min./Tag): ${editTargets.screen_time}`
+                : `Screen Time limit (min/day): ${editTargets.screen_time}`}
             </Text>
             <View style={{ flexDirection: 'row', gap: 8 }}>
               {[120, 180, 240].map((v) => (
@@ -790,9 +984,10 @@ export default function ProfileScreen() {
           </View>
 
           <Button
-            title={lang === 'de' ? 'Ziele speichern' : 'Save Goals'}
+            title={isDe ? 'Ziele speichern' : 'Save Goals'}
             onPress={handleSaveHabitPreferences}
-            disabled={busy || editPillars.length < MIN_SELECTED_PILLARS}
+            loading={busyAction === 'prefs'}
+            disabled={isBusy || editPillars.length < MIN_SELECTED_PILLARS}
             variant="lime"
           />
         </Card>
@@ -803,12 +998,12 @@ export default function ProfileScreen() {
             <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
               <Ionicons name="notifications-outline" size={20} color={COLORS.dark} />
               <Text style={{ fontSize: 17, fontWeight: '800', color: COLORS.dark }}>
-                {lang === 'de' ? 'Tägliche Erinnerungen' : 'Daily Habit Reminders'}
+                {isDe ? 'Tägliche Erinnerungen' : 'Daily Habit Reminders'}
               </Text>
             </View>
             <Switch
               value={Boolean(user.dailyReminderEnabled)}
-              disabled={busy}
+              disabled={isBusy}
               onValueChange={(v) => handleReminderUpdate(v, user.dailyReminderTime ?? '19:00')}
               trackColor={{ false: '#D1D5DB', true: COLORS.lime }}
               thumbColor={COLORS.dark}
@@ -820,7 +1015,7 @@ export default function ProfileScreen() {
               return (
                 <Pressable
                   key={slot}
-                  disabled={busy}
+                  disabled={isBusy}
                   onPress={() => handleReminderUpdate(true, slot)}
                   style={{
                     backgroundColor: selected ? COLORS.dark : '#F6F7F4',
@@ -847,14 +1042,14 @@ export default function ProfileScreen() {
             <Text style={{ fontSize: 17, fontWeight: '800', color: COLORS.dark }}>{t('gdprCenter')}</Text>
           </View>
           <Text style={{ fontSize: 11, color: COLORS.textSecondary, lineHeight: 16 }}>
-            {lang === 'de'
+            {isDe
               ? 'Das Deaktivieren eines Bereichs widerruft deine Einwilligung nach Art. 9 Abs. 2 lit. a & Art. 7 Abs. 3 DSGVO mit sofortiger Wirkung.'
               : 'Switching any pillar off immediately withdraws your Art. 9(2)(a) & Art. 7(3) GDPR health-data consent going forward.'}
           </Text>
           {/* Art. 16 Rectification: Display Name */}
           <View style={{ gap: 6 }}>
             <Text style={{ fontSize: 12, fontWeight: '700', color: COLORS.textSecondary }}>
-              {lang === 'de' ? 'Anzeigename berichtigen (Art. 16 DSGVO)' : 'Rectify Display Name (GDPR Art. 16)'}
+              {isDe ? 'Anzeigename berichtigen (Art. 16 DSGVO)' : 'Rectify Display Name (GDPR Art. 16)'}
             </Text>
             <View style={{ flexDirection: 'row', gap: 8, alignItems: 'center' }}>
               <TextInput
@@ -873,9 +1068,10 @@ export default function ProfileScreen() {
                 }}
               />
               <Button
-                title={lang === 'de' ? 'Speichern' : 'Save'}
+                title={isDe ? 'Speichern' : 'Save'}
                 onPress={handleSaveDisplayName}
-                disabled={busy}
+                loading={busyAction === 'name'}
+                disabled={isBusy}
                 variant="outline"
               />
             </View>
@@ -887,7 +1083,7 @@ export default function ProfileScreen() {
               </Text>
               <Switch
                 value={user.healthPermissions[p]}
-                disabled={busy}
+                disabled={isBusy}
                 onValueChange={(v) => handleTogglePermission(p, v)}
                 trackColor={{ false: '#D1D5DB', true: COLORS.lime }}
                 thumbColor={COLORS.dark}
@@ -896,42 +1092,64 @@ export default function ProfileScreen() {
           ))}
           <Button
             title={
-              lang === 'de'
+              isDe
                 ? 'Alle Gesundheits-Einwilligungen widerrufen (Art. 7 Abs. 3)'
                 : 'Revoke All Health Permissions (GDPR Art. 7(3))'
             }
             onPress={handleRevokeAllHealth}
-            disabled={busy}
+            loading={busyAction === 'revoke_all'}
+            disabled={isBusy}
             variant="outline"
           />
-          <Button title={t('exportData')} onPress={handleExport} loading={busy} variant="outline" />
           <Button
-            title={lang === 'de' ? 'Impressum & Datenschutz (DSGVO)' : 'Privacy Policy & Impressum'}
+            title={t('exportData')}
+            onPress={handleExport}
+            loading={busyAction === 'export'}
+            disabled={isBusy}
+            variant="outline"
+          />
+          <Button
+            title={isDe ? 'Impressum & Datenschutz (DSGVO)' : 'Privacy Policy & Impressum'}
             onPress={() => router.push('/legal')}
             variant="outline"
           />
           {exportFullJson && (
             <View style={{ backgroundColor: '#F6F7F4', padding: 12, borderRadius: 12, gap: 8 }}>
-              <Text style={{ fontSize: 11, fontFamily: 'monospace', color: COLORS.dark }}>
+              <Text
+                selectable
+                style={{
+                  fontSize: 11,
+                  fontFamily: Platform.select({ ios: 'Menlo', default: 'monospace' }),
+                  color: COLORS.dark,
+                }}
+              >
                 {exportFullJson.slice(0, 1200)}
                 {exportFullJson.length > 1200
-                  ? `\n... (${exportFullJson.length.toLocaleString()} bytes total)`
+                  ? `\n... (${exportFullJson.length.toLocaleString(isDe ? 'de-DE' : 'en-US')} bytes total)`
                   : ''}
               </Text>
-              {Platform.OS === 'web' && (
-                <View style={{ flexDirection: 'row', gap: 8, flexWrap: 'wrap' }}>
+              <View style={{ flexDirection: 'row', gap: 8, flexWrap: 'wrap' }}>
+                {Platform.OS === 'web' ? (
+                  <>
+                    <Button
+                      title={isDe ? 'JSON herunterladen' : 'Download JSON'}
+                      onPress={handleDownloadExportJson}
+                      variant="lime"
+                    />
+                    <Button
+                      title={isDe ? 'Vollständiges JSON kopieren' : 'Copy Full JSON'}
+                      onPress={handleCopyExportJson}
+                      variant="outline"
+                    />
+                  </>
+                ) : (
                   <Button
-                    title={lang === 'de' ? 'JSON herunterladen' : 'Download JSON'}
-                    onPress={handleDownloadExportJson}
+                    title={isDe ? 'Vollständiges JSON teilen / sichern' : 'Share / Save Full JSON'}
+                    onPress={handleShareExportJson}
                     variant="lime"
                   />
-                  <Button
-                    title={lang === 'de' ? 'Vollständiges JSON kopieren' : 'Copy Full JSON'}
-                    onPress={handleCopyExportJson}
-                    variant="outline"
-                  />
-                </View>
-              )}
+                )}
+              </View>
             </View>
           )}
           {!confirmDelete ? (
@@ -939,15 +1157,34 @@ export default function ProfileScreen() {
           ) : (
             <View style={{ gap: 8 }}>
               <Text style={{ fontSize: 12, color: COLORS.danger, fontWeight: '700' }}>
-                GDPR Art. 17: Permanently erase your profile, habit logs, ledger, and vouchers?
+                {isDe
+                  ? 'Art. 17 DSGVO: Profil, Gewohnheitsdaten, Punkteverlauf und Gutscheine unwiderruflich löschen?'
+                  : 'GDPR Art. 17: Permanently erase your profile, habit logs, ledger, and vouchers?'}
               </Text>
-              <Button title="Confirm Permanent Deletion" onPress={handleDelete} loading={busy} variant="danger" />
-              <Button title="Cancel" onPress={() => setConfirmDelete(false)} variant="outline" />
+              <Button
+                title={isDe ? 'Endgültige Löschung bestätigen' : 'Confirm Permanent Deletion'}
+                onPress={handleDelete}
+                loading={busyAction === 'delete'}
+                disabled={isBusy}
+                variant="danger"
+              />
+              <Button
+                title={isDe ? 'Abbrechen' : 'Cancel'}
+                onPress={() => setConfirmDelete(false)}
+                disabled={isBusy}
+                variant="outline"
+              />
             </View>
           )}
         </Card>
 
-        <Button title={t('logout')} onPress={handleLogout} variant="dark" />
+        <Button
+          title={t('logout')}
+          onPress={handleLogout}
+          loading={busyAction === 'logout'}
+          disabled={isBusy}
+          variant="dark"
+        />
       </ScrollView>
     </SafeAreaView>
   );

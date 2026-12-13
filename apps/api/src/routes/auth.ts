@@ -7,6 +7,7 @@ import {
   EU_STORAGE_REGION,
   HabitPillar,
   MIN_SELECTED_PILLARS,
+  NUTRITION_CHALLENGE_ITEMS,
   PILLAR_UNITS,
   WELCOME_BONUS_POINTS,
   isAtLeast16,
@@ -23,9 +24,9 @@ import {
 import { awardPoints } from '../services/pointsService';
 
 const registerSchema = z.object({
-  email: z.string().email(),
-  password: z.string().min(6),
-  displayName: z.string().min(2).max(60),
+  email: z.string().trim().email(),
+  password: z.string().min(6).max(128),
+  displayName: z.string().trim().min(2).max(60),
   dateOfBirth: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
   gdprConsentAccepted: z.boolean(),
   healthPermissions: z
@@ -39,8 +40,8 @@ const registerSchema = z.object({
 });
 
 const loginSchema = z.object({
-  email: z.string().email(),
-  password: z.string().min(1),
+  email: z.string().trim().email(),
+  password: z.string().min(1).max(128),
 });
 
 const onboardingSchema = z.object({
@@ -48,7 +49,7 @@ const onboardingSchema = z.object({
   pillarTargets: z
     .object({
       movement: z.number().min(1000).max(50000).optional(),
-      nutrition: z.number().min(1).max(10).optional(),
+      nutrition: z.number().int().min(1).max(NUTRITION_CHALLENGE_ITEMS.length).optional(),
       sleep: z.number().min(4).max(12).optional(),
       screen_time: z.number().min(30).max(600).optional(),
     })
@@ -64,24 +65,31 @@ export function ensureTodayHabitLogs(
 ): void {
   const nowIso = new Date().toISOString();
   for (const pillar of pillars) {
-    const existing = db.get<{ id: string }>(
-      'SELECT id FROM daily_habit_logs WHERE user_id = ? AND date = ? AND pillar = ?',
+    const nextTarget = targets[pillar] ?? DEFAULT_PILLAR_TARGETS[pillar];
+    const existing = db.get<{ id: string; completed: number }>(
+      'SELECT id, completed FROM daily_habit_logs WHERE user_id = ? AND date = ? AND pillar = ?',
       [userId, todayIso, pillar]
     );
     if (!existing) {
       db.run(
-        `INSERT INTO daily_habit_logs (id, user_id, date, pillar, target_value, current_value, unit, source, completed, points_awarded, checked_items_json, updated_at)
-         VALUES (?, ?, ?, ?, ?, 0, ?, 'manual', 0, 0, '[]', ?)`,
+        `INSERT INTO daily_habit_logs (id, user_id, date, pillar, target_value, current_value, unit, source, completed, points_awarded, max_steps_credited, checked_items_json, updated_at)
+         VALUES (?, ?, ?, ?, ?, 0, ?, 'manual', 0, 0, 0, '[]', ?)`,
         [
           `log-${crypto.randomUUID()}`,
           userId,
           todayIso,
           pillar,
-          targets[pillar] ?? DEFAULT_PILLAR_TARGETS[pillar],
+          nextTarget,
           PILLAR_UNITS[pillar],
           nowIso,
         ]
       );
+    } else if (existing.completed === 0) {
+      db.run(`UPDATE daily_habit_logs SET target_value = ?, updated_at = ? WHERE id = ?`, [
+        nextTarget,
+        nowIso,
+        existing.id,
+      ]);
     }
   }
 }

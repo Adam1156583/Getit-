@@ -16,6 +16,8 @@ import { ProgressRing } from './ProgressRing';
 interface PillarCardProps {
   log: DailyHabitLog;
   busy?: boolean;
+  consentEnabled?: boolean;
+  onOpenConsentSettings?: () => void;
   onAddSteps: () => void;
   onSyncProvider: (provider: 'apple' | 'google') => void;
   onToggleNutritionItem: (itemId: string) => void;
@@ -33,6 +35,8 @@ const PILLAR_ICONS: Record<DailyHabitLog['pillar'], keyof typeof Ionicons.glyphM
 export function PillarCard({
   log,
   busy = false,
+  consentEnabled = true,
+  onOpenConsentSettings,
   onAddSteps,
   onSyncProvider,
   onToggleNutritionItem,
@@ -40,9 +44,12 @@ export function PillarCard({
   onLogScreenTime,
 }: PillarCardProps) {
   const { lang, t } = useLanguage();
+  const isDe = lang === 'de';
   const meta = PILLAR_LABELS[lang][log.pillar];
 
   const underCapMins = Math.max(30, Math.min(150, Math.floor(log.targetValue)));
+  const isOverScreenCap =
+    log.pillar === 'screen_time' && log.currentValue > log.targetValue;
 
   const progress =
     log.pillar === 'screen_time'
@@ -52,6 +59,8 @@ export function PillarCard({
           ? 1
           : Math.max(0.15, log.targetValue / log.currentValue)
       : Math.min(1, log.currentValue / Math.max(1, log.targetValue));
+
+  const controlsDisabled = busy || !consentEnabled;
 
   return (
     <Card style={{ gap: 12 }}>
@@ -87,16 +96,56 @@ export function PillarCard({
 
         <ProgressRing
           progress={progress}
-          color={log.completed ? COLORS.success : COLORS.lime}
-          label={log.completed ? '✓' : `${Math.round(progress * 100)}%`}
+          color={
+            isOverScreenCap
+              ? COLORS.danger
+              : log.completed
+                ? COLORS.success
+                : COLORS.lime
+          }
+          label={
+            isOverScreenCap
+              ? isDe
+                ? 'Über Limit'
+                : 'Over'
+              : log.completed
+                ? '✓'
+                : `${Math.round(progress * 100)}%`
+          }
         />
       </View>
 
+      {!consentEnabled && (
+        <View
+          style={{
+            backgroundColor: '#FEF3C7',
+            borderRadius: 12,
+            padding: 10,
+            gap: 6,
+            borderWidth: 1,
+            borderColor: '#FCD34D',
+          }}
+        >
+          <Text style={{ fontSize: 12, fontWeight: '700', color: '#92400E' }}>
+            {isDe
+              ? 'Gesundheitsdaten-Einwilligung (Art. 9 Abs. 2 lit. a DSGVO) für diesen Bereich deaktiviert.'
+              : 'Health data consent (GDPR Art. 9(2)(a)) is turned off for this pillar.'}
+          </Text>
+          {onOpenConsentSettings && (
+            <Pressable onPress={onOpenConsentSettings} style={{ alignSelf: 'flex-start' }}>
+              <Text style={{ fontSize: 12, fontWeight: '800', color: COLORS.dark, textDecorationLine: 'underline' }}>
+                {isDe ? 'Im Profil aktivieren →' : 'Enable in Profile →'}
+              </Text>
+            </Pressable>
+          )}
+        </View>
+      )}
+
       {log.pillar === 'movement' && (
         <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
-          <ActionChip label={t('addStepsDemo')} onPress={onAddSteps} disabled={busy} primary />
-          <ActionChip label={t('syncHealthKit')} onPress={() => onSyncProvider('apple')} disabled={busy} />
-          <ActionChip label={t('syncHealthConnect')} onPress={() => onSyncProvider('google')} disabled={busy} />
+          <ActionChip label={t('addStepsDemo')} onPress={onAddSteps} disabled={controlsDisabled} primary />
+          <ActionChip label={t('syncHealthKit')} onPress={() => onSyncProvider('apple')} disabled={controlsDisabled} />
+          <ActionChip label={t('syncHealthConnect')} onPress={() => onSyncProvider('google')} disabled={controlsDisabled} />
         </View>
       )}
 
@@ -113,7 +162,7 @@ export function PillarCard({
             return (
               <Pressable
                 key={item.id}
-                disabled={busy}
+                disabled={controlsDisabled}
                 onPress={() => onToggleNutritionItem(item.id)}
                 style={{
                   flexDirection: 'row',
@@ -124,6 +173,7 @@ export function PillarCard({
                   borderRadius: 12,
                   borderWidth: 1,
                   borderColor: checked ? COLORS.lime : COLORS.border,
+                  opacity: controlsDisabled ? 0.55 : 1,
                 }}
               >
                 <Ionicons
@@ -145,15 +195,15 @@ export function PillarCard({
           <ActionChip
             label={lang === 'de' ? '7,5 Std. loggen' : 'Log 7.5 hrs'}
             onPress={() => onAdjustSleep(7.5)}
-            disabled={busy}
+            disabled={controlsDisabled}
             primary
           />
           <ActionChip
             label={lang === 'de' ? '8,0 Std. loggen' : 'Log 8.0 hrs'}
             onPress={() => onAdjustSleep(8)}
-            disabled={busy}
+            disabled={controlsDisabled}
           />
-          <ActionChip label={t('syncHealthKit')} onPress={() => onSyncProvider('apple')} disabled={busy} />
+          <ActionChip label={t('syncHealthKit')} onPress={() => onSyncProvider('apple')} disabled={controlsDisabled} />
         </View>
       )}
 
@@ -172,10 +222,10 @@ export function PillarCard({
                   : `Log ${underCapMins} min (Under Cap)`
               }
               onPress={() => onLogScreenTime(underCapMins)}
-              disabled={busy}
+              disabled={controlsDisabled}
               primary
             />
-            <ActionChip label={t('syncHealthConnect')} onPress={() => onSyncProvider('google')} disabled={busy} />
+            <ActionChip label={t('syncHealthConnect')} onPress={() => onSyncProvider('google')} disabled={controlsDisabled} />
           </View>
         </View>
       )}

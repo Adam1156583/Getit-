@@ -1,8 +1,8 @@
 import React, { useState } from 'react';
-import { Pressable, ScrollView, Text, TextInput, View } from 'react-native';
+import { ActivityIndicator, Pressable, ScrollView, Text, TextInput, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { useRouter } from 'expo-router';
-import { PILLAR_LABELS } from '@getit/shared';
+import { Redirect, useRouter } from 'expo-router';
+import { PILLAR_LABELS, getErrorMessage } from '@getit/shared';
 import { BrandLogo } from '../../src/components/BrandLogo';
 import { Button } from '../../src/components/Button';
 import { Card } from '../../src/components/Card';
@@ -13,20 +13,37 @@ import { COLORS } from '../../src/theme/tokens';
 
 export default function WelcomeScreen() {
   const router = useRouter();
-  const { login } = useAuth();
+  const { login, user, token, loading } = useAuth();
   const { lang, toggleLang, t } = useLanguage();
+  const isDe = lang === 'de';
 
   const [showSignIn, setShowSignIn] = useState(true);
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [needsVerificationEmail, setNeedsVerificationEmail] = useState<string | null>(null);
+
+  if (loading) {
+    return (
+      <SafeAreaView style={{ flex: 1, backgroundColor: COLORS.canvas }}>
+        <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center' }}>
+          <ActivityIndicator size="large" color={COLORS.lime} />
+        </View>
+      </SafeAreaView>
+    );
+  }
+
+  if (user && token) {
+    return <Redirect href={user.onboardingCompleted ? '/(tabs)' : '/(auth)/onboarding'} />;
+  }
 
   const handleSignIn = async () => {
     setError(null);
+    setNeedsVerificationEmail(null);
     if (!email.trim() || !password) {
       setError(
-        lang === 'de'
+        isDe
           ? 'Bitte E-Mail-Adresse und Passwort eingeben.'
           : 'Please enter your email address and password.'
       );
@@ -37,7 +54,14 @@ export default function WelcomeScreen() {
       const u = await login(email.trim(), password);
       router.replace(u.onboardingCompleted ? '/(tabs)' : '/(auth)/onboarding');
     } catch (e: unknown) {
-      setError(e instanceof Error ? e.message : 'Sign in failed');
+      const msg = getErrorMessage(
+        e,
+        isDe ? 'Anmeldung fehlgeschlagen.' : 'Sign in failed'
+      );
+      setError(msg);
+      if (/email not confirmed/i.test(msg)) {
+        setNeedsVerificationEmail(email.trim().toLowerCase());
+      }
     } finally {
       setBusy(false);
     }
@@ -75,8 +99,20 @@ export default function WelcomeScreen() {
         </Card>
 
         {error && (
-          <View style={{ backgroundColor: '#FEE2E2', padding: 12, borderRadius: 14 }}>
+          <View style={{ backgroundColor: '#FEE2E2', padding: 12, borderRadius: 14, gap: 8 }}>
             <Text style={{ color: COLORS.danger, fontSize: 13, fontWeight: '700' }}>{error}</Text>
+            {needsVerificationEmail && (
+              <Button
+                title={isDe ? 'Bestätigungs-E-Mail erneut senden →' : 'Resend Verification Email →'}
+                onPress={() =>
+                  router.push({
+                    pathname: '/(auth)/verify-email',
+                    params: { email: needsVerificationEmail },
+                  })
+                }
+                variant="outline"
+              />
+            )}
           </View>
         )}
 

@@ -1,11 +1,34 @@
 import React from 'react';
-import { Tabs } from 'expo-router';
+import { ActivityIndicator, View } from 'react-native';
+import { Redirect, Tabs } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
+import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
+import { useAuth } from '../../src/context/AuthContext';
 import { useLanguage } from '../../src/context/LanguageContext';
 import { COLORS } from '../../src/theme/tokens';
 
 export default function TabsLayout() {
+  const { loading, token, user } = useAuth();
   const { t } = useLanguage();
+  const insets = useSafeAreaInsets();
+
+  if (loading) {
+    return (
+      <SafeAreaView style={{ flex: 1, backgroundColor: COLORS.canvas }}>
+        <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center' }}>
+          <ActivityIndicator size="large" color={COLORS.lime} />
+        </View>
+      </SafeAreaView>
+    );
+  }
+
+  if (!user || !token) {
+    return <Redirect href="/(auth)/welcome" />;
+  }
+
+  if (!user.onboardingCompleted) {
+    return <Redirect href="/(auth)/onboarding" />;
+  }
 
   return (
     <Tabs
@@ -16,8 +39,8 @@ export default function TabsLayout() {
         tabBarStyle: {
           backgroundColor: COLORS.surface,
           borderTopColor: COLORS.border,
-          height: 64,
-          paddingBottom: 8,
+          height: 58 + insets.bottom,
+          paddingBottom: Math.max(8, insets.bottom),
           paddingTop: 6,
         },
         tabBarLabelStyle: {

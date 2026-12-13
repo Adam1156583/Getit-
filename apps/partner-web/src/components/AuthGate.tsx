@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { LEGAL_POLICY_VERSION, isAtLeast16 } from '@getit/shared';
+import { LEGAL_POLICY_VERSION, getErrorMessage, isAtLeast16 } from '@getit/shared';
 import { ShieldCheck, Store } from 'lucide-react';
 import { supabase } from '../lib/supabase';
 import { LegalModal, PartnerLegalTab } from './LegalModal';
@@ -14,13 +14,19 @@ export function AuthGate({ lang, onToggleLang }: AuthGateProps) {
   const [displayName, setDisplayName] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
-  const [dob, setDob] = useState('1998-04-12');
+  const [dob, setDob] = useState('');
   const [gdprConsent, setGdprConsent] = useState(false);
   const [termsAccepted, setTermsAccepted] = useState(false);
   const [legalTab, setLegalTab] = useState<PartnerLegalTab>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [info, setInfo] = useState<string | null>(null);
+
+  const switchMode = (next: 'login' | 'register' | 'forgot') => {
+    setError(null);
+    setInfo(null);
+    setMode(next);
+  };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -45,7 +51,7 @@ export function AuthGate({ lang, onToggleLang }: AuthGateProps) {
             : 'Password reset link sent! Please check your inbox.'
         );
       } else if (mode === 'register') {
-        if (!isAtLeast16(dob)) {
+        if (!dob.trim() || !isAtLeast16(dob)) {
           throw new Error(
             lang === 'de'
               ? 'Mindestalter 16 Jahre erforderlich (DSGVO Art. 8).'
@@ -97,7 +103,9 @@ export function AuthGate({ lang, onToggleLang }: AuthGateProps) {
         if (err) throw err;
       }
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Authentication failed');
+      setError(
+        getErrorMessage(err, lang === 'de' ? 'Anmeldung fehlgeschlagen.' : 'Authentication failed')
+      );
     } finally {
       setBusy(false);
     }
@@ -144,7 +152,7 @@ export function AuthGate({ lang, onToggleLang }: AuthGateProps) {
           <div className="flex gap-2 rounded-full bg-canvas p-1">
             <button
               type="button"
-              onClick={() => setMode('login')}
+              onClick={() => switchMode('login')}
               className={`flex-1 rounded-full py-2 text-xs font-bold ${
                 mode === 'login' ? 'bg-dark text-lime' : 'text-muted'
               }`}
@@ -153,7 +161,7 @@ export function AuthGate({ lang, onToggleLang }: AuthGateProps) {
             </button>
             <button
               type="button"
-              onClick={() => setMode('register')}
+              onClick={() => switchMode('register')}
               className={`flex-1 rounded-full py-2 text-xs font-bold ${
                 mode === 'register' ? 'bg-dark text-lime' : 'text-muted'
               }`}
@@ -286,11 +294,7 @@ export function AuthGate({ lang, onToggleLang }: AuthGateProps) {
           {mode === 'login' && (
             <button
               type="button"
-              onClick={() => {
-                setError(null);
-                setInfo(null);
-                setMode('forgot');
-              }}
+              onClick={() => switchMode('forgot')}
               className="w-full text-center text-xs font-bold text-muted hover:text-dark"
             >
               {lang === 'de' ? 'Passwort vergessen?' : 'Forgot password?'}
@@ -300,11 +304,7 @@ export function AuthGate({ lang, onToggleLang }: AuthGateProps) {
           {mode === 'forgot' && (
             <button
               type="button"
-              onClick={() => {
-                setError(null);
-                setInfo(null);
-                setMode('login');
-              }}
+              onClick={() => switchMode('login')}
               className="w-full text-center text-xs font-bold text-muted hover:text-dark"
             >
               {lang === 'de' ? 'Zurück zur Anmeldung' : 'Back to Sign In'}
@@ -314,7 +314,11 @@ export function AuthGate({ lang, onToggleLang }: AuthGateProps) {
 
         <div className="flex items-center justify-center gap-2 text-xs text-muted">
           <ShieldCheck className="h-4 w-4 text-sage" />
-          <span>Protected by Supabase Auth & PostgreSQL RLS • No Tracking Cookies (§ 25 TDDDG)</span>
+          <span>
+            {lang === 'de'
+              ? 'Geschützt durch Supabase Auth & PostgreSQL RLS • Keine Tracking-Cookies (§ 25 TDDDG)'
+              : 'Protected by Supabase Auth & PostgreSQL RLS • No Tracking Cookies (§ 25 TDDDG)'}
+          </span>
         </div>
 
         <footer className="flex flex-wrap items-center justify-center gap-4 text-xs font-bold text-muted">

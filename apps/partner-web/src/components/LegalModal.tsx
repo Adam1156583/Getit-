@@ -1,4 +1,4 @@
-import React, { useEffect } from 'react';
+import React, { useEffect, useId, useRef } from 'react';
 import { LEGAL_DOCUMENTS, LEGAL_POLICY_VERSION } from '@getit/shared';
 import { X } from 'lucide-react';
 
@@ -10,15 +10,48 @@ interface LegalModalProps {
   onClose: () => void;
 }
 
+const FOCUSABLE_SELECTOR =
+  'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
+
 export function LegalModal({ tab, lang, onClose }: LegalModalProps) {
+  const titleId = useId();
+  const onCloseRef = useRef(onClose);
+  const dialogRef = useRef<HTMLDivElement | null>(null);
+  const closeBtnRef = useRef<HTMLButtonElement | null>(null);
+  onCloseRef.current = onClose;
+
   useEffect(() => {
     if (!tab) return;
+    const prevFocused = document.activeElement as HTMLElement | null;
+    closeBtnRef.current?.focus();
+
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
+      if (e.key === 'Escape') {
+        onCloseRef.current();
+        return;
+      }
+      if (e.key === 'Tab' && dialogRef.current) {
+        const focusables = Array.from(
+          dialogRef.current.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR)
+        );
+        if (focusables.length === 0) return;
+        const first = focusables[0];
+        const last = focusables[focusables.length - 1];
+        if (e.shiftKey && document.activeElement === first) {
+          e.preventDefault();
+          last.focus();
+        } else if (!e.shiftKey && document.activeElement === last) {
+          e.preventDefault();
+          first.focus();
+        }
+      }
     };
     window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [tab, onClose]);
+    return () => {
+      window.removeEventListener('keydown', onKeyDown);
+      prevFocused?.focus?.();
+    };
+  }, [tab]);
 
   if (!tab) return null;
 
@@ -54,15 +87,22 @@ export function LegalModal({ tab, lang, onClose }: LegalModalProps) {
       className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4"
     >
       <div
+        ref={dialogRef}
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby={titleId}
         onClick={(e) => e.stopPropagation()}
         className="w-full max-w-2xl max-h-[85vh] overflow-y-auto rounded-3xl bg-surface p-6 space-y-4 shadow-xl"
       >
         <div className="flex items-center justify-between gap-4 sticky top-0 bg-surface pb-2 border-b border-border">
           <div>
-            <h3 className="text-lg font-black text-dark">{heading}</h3>
+            <h3 id={titleId} className="text-lg font-black text-dark">
+              {heading}
+            </h3>
             <p className="text-[11px] font-bold text-muted">Policy {LEGAL_POLICY_VERSION}</p>
           </div>
           <button
+            ref={closeBtnRef}
             type="button"
             aria-label={isDe ? 'Schließen' : 'Close'}
             onClick={onClose}

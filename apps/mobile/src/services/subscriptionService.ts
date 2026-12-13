@@ -27,10 +27,10 @@ class HybridSubscriptionService implements ISubscriptionService {
   readonly providerName: string;
 
   constructor() {
-    const hasNativeKey =
-      (Platform.OS === 'ios' && Boolean(process.env.EXPO_PUBLIC_REVENUECAT_IOS_KEY)) ||
-      (Platform.OS === 'android' && Boolean(process.env.EXPO_PUBLIC_REVENUECAT_ANDROID_KEY));
-    this.providerName = hasNativeKey ? 'RevenueCat Native Billing' : 'Supabase Sandbox Billing';
+    this.providerName =
+      Platform.OS === 'web'
+        ? 'Supabase Sandbox Billing'
+        : 'Supabase Sandbox Billing';
   }
 
   async getOfferings(): Promise<SubscriptionOffering[]> {

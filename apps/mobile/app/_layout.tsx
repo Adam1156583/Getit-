@@ -1,6 +1,6 @@
 import '../global.css';
 import React, { useEffect } from 'react';
-import { Stack, useRouter, useSegments } from 'expo-router';
+import { Stack, useRootNavigationState, useRouter, useSegments } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { AuthProvider, useAuth } from '../src/context/AuthContext';
@@ -11,14 +11,15 @@ function PasswordRecoveryGuard() {
   const { passwordRecoveryMode } = useAuth();
   const router = useRouter();
   const segments = useSegments();
+  const rootNavState = useRootNavigationState();
 
   useEffect(() => {
-    if (!passwordRecoveryMode) return;
+    if (!passwordRecoveryMode || !rootNavState?.key) return;
     const isAlreadyReset = segments.some((s) => s === 'reset-password');
     if (!isAlreadyReset) {
       router.replace('/(auth)/reset-password');
     }
-  }, [passwordRecoveryMode, segments, router]);
+  }, [passwordRecoveryMode, segments, router, rootNavState?.key]);
 
   return null;
 }

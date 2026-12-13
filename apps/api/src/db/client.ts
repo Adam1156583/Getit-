@@ -76,17 +76,22 @@ export class DbClient {
   transaction<T>(fn: () => T): T {
     this.inTransaction = true;
     this.db.run('BEGIN TRANSACTION');
+    let result!: T;
     try {
-      const result = fn();
+      result = fn();
       this.db.run('COMMIT');
-      this.inTransaction = false;
-      this.persist();
-      return result;
     } catch (err) {
-      this.db.run('ROLLBACK');
-      this.inTransaction = false;
+      try {
+        this.db.run('ROLLBACK');
+      } catch {
+        // SQLite may have already rolled back on statement error
+      }
       throw err;
+    } finally {
+      this.inTransaction = false;
     }
+    this.persist();
+    return result;
   }
 
   persist(): void {

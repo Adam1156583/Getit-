@@ -174,6 +174,7 @@ export type Database = {
           current_value: number
           id: string
           log_date: string
+          max_steps_credited: number
           pillar: string
           points_awarded: number
           source: string
@@ -189,6 +190,7 @@ export type Database = {
           current_value?: number
           id?: string
           log_date: string
+          max_steps_credited?: number
           pillar: string
           points_awarded?: number
           source?: string
@@ -203,6 +205,7 @@ export type Database = {
           current_value?: number
           id?: string
           log_date?: string
+          max_steps_credited?: number
           pillar?: string
           points_awarded?: number
           source?: string
@@ -402,6 +405,7 @@ export type Database = {
           health_permissions: NonNullable<Json>
           id: string
           last_completed_date: string | null
+          last_subscription_event_at_ms: number
           longest_streak: number
           onboarding_completed: boolean
           pillar_targets: NonNullable<Json>
@@ -433,6 +437,7 @@ export type Database = {
           health_permissions?: NonNullable<Json>
           id: string
           last_completed_date?: string | null
+          last_subscription_event_at_ms?: number
           longest_streak?: number
           onboarding_completed?: boolean
           pillar_targets?: NonNullable<Json>
@@ -463,6 +468,7 @@ export type Database = {
           health_permissions?: NonNullable<Json>
           id?: string
           last_completed_date?: string | null
+          last_subscription_event_at_ms?: number
           longest_streak?: number
           onboarding_completed?: boolean
           pillar_targets?: NonNullable<Json>
@@ -492,6 +498,31 @@ export type Database = {
             referencedColumns: ["id"]
           },
         ]
+      }
+      revenuecat_webhook_events: {
+        Row: {
+          app_user_id: string | null
+          event_id: string
+          event_timestamp_ms: number | null
+          event_type: string
+          processed_at: string
+        }
+        ComputedFields: never
+        Insert: {
+          app_user_id?: string | null
+          event_id: string
+          event_timestamp_ms?: number | null
+          event_type: string
+          processed_at?: string
+        }
+        Update: {
+          app_user_id?: string | null
+          event_id?: string
+          event_timestamp_ms?: number | null
+          event_type?: string
+          processed_at?: string
+        }
+        Relationships: []
       }
       rewards: {
         Row: {
@@ -705,6 +736,7 @@ export type Database = {
           confirmed_at: string | null
           consent_version: string
           created_at: string
+          doi_sent_at: string | null
           double_opt_in_required: boolean
           email: string
           gdpr_consent_accepted: boolean
@@ -720,6 +752,7 @@ export type Database = {
           confirmed_at?: string | null
           consent_version?: string
           created_at?: string
+          doi_sent_at?: string | null
           double_opt_in_required?: boolean
           email: string
           gdpr_consent_accepted: boolean
@@ -734,6 +767,7 @@ export type Database = {
           confirmed_at?: string | null
           consent_version?: string
           created_at?: string
+          doi_sent_at?: string | null
           double_opt_in_required?: boolean
           email?: string
           gdpr_consent_accepted?: boolean
@@ -833,6 +867,7 @@ export type Database = {
           health_permissions: NonNullable<Json>
           id: string
           last_completed_date: string | null
+          last_subscription_event_at_ms: number
           longest_streak: number
           onboarding_completed: boolean
           pillar_targets: NonNullable<Json>
@@ -902,6 +937,7 @@ export type Database = {
           health_permissions: NonNullable<Json>
           id: string
           last_completed_date: string | null
+          last_subscription_event_at_ms: number
           longest_streak: number
           onboarding_completed: boolean
           pillar_targets: NonNullable<Json>
@@ -1044,6 +1080,7 @@ export type Database = {
           health_permissions: NonNullable<Json>
           id: string
           last_completed_date: string | null
+          last_subscription_event_at_ms: number
           longest_streak: number
           onboarding_completed: boolean
           pillar_targets: NonNullable<Json>
@@ -1083,6 +1120,7 @@ export type Database = {
           health_permissions: NonNullable<Json>
           id: string
           last_completed_date: string | null
+          last_subscription_event_at_ms: number
           longest_streak: number
           onboarding_completed: boolean
           pillar_targets: NonNullable<Json>
@@ -1133,6 +1171,7 @@ export type Database = {
           health_permissions: NonNullable<Json>
           id: string
           last_completed_date: string | null
+          last_subscription_event_at_ms: number
           longest_streak: number
           onboarding_completed: boolean
           pillar_targets: NonNullable<Json>
@@ -1172,6 +1211,7 @@ export type Database = {
           health_permissions: NonNullable<Json>
           id: string
           last_completed_date: string | null
+          last_subscription_event_at_ms: number
           longest_streak: number
           onboarding_completed: boolean
           pillar_targets: NonNullable<Json>
@@ -1211,6 +1251,7 @@ export type Database = {
           health_permissions: NonNullable<Json>
           id: string
           last_completed_date: string | null
+          last_subscription_event_at_ms: number
           longest_streak: number
           onboarding_completed: boolean
           pillar_targets: NonNullable<Json>
@@ -1250,6 +1291,7 @@ export type Database = {
           health_permissions: NonNullable<Json>
           id: string
           last_completed_date: string | null
+          last_subscription_event_at_ms: number
           longest_streak: number
           onboarding_completed: boolean
           pillar_targets: NonNullable<Json>
@@ -1289,6 +1331,7 @@ export type Database = {
           health_permissions: NonNullable<Json>
           id: string
           last_completed_date: string | null
+          last_subscription_event_at_ms: number
           longest_streak: number
           onboarding_completed: boolean
           pillar_targets: NonNullable<Json>
@@ -1328,6 +1371,7 @@ export type Database = {
           health_permissions: NonNullable<Json>
           id: string
           last_completed_date: string | null
+          last_subscription_event_at_ms: number
           longest_streak: number
           onboarding_completed: boolean
           pillar_targets: NonNullable<Json>

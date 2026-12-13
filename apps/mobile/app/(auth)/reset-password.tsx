@@ -1,7 +1,8 @@
 import React, { useState } from 'react';
-import { ScrollView, Text, TextInput, View } from 'react-native';
+import { ActivityIndicator, ScrollView, Text, TextInput, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useRouter } from 'expo-router';
+import { getErrorMessage } from '@getit/shared';
 import { BrandLogo } from '../../src/components/BrandLogo';
 import { Button } from '../../src/components/Button';
 import { Card } from '../../src/components/Card';
@@ -11,7 +12,7 @@ import { COLORS } from '../../src/theme/tokens';
 
 export default function ResetPasswordScreen() {
   const router = useRouter();
-  const { token, user, updatePassword } = useAuth();
+  const { loading, token, user, updatePassword } = useAuth();
   const { lang } = useLanguage();
   const isDe = lang === 'de';
 
@@ -43,11 +44,10 @@ export default function ResetPasswordScreen() {
       setDone(true);
     } catch (e: unknown) {
       setError(
-        e instanceof Error
-          ? e.message
-          : isDe
-            ? 'Passwort konnte nicht gespeichert werden.'
-            : 'Unable to update password'
+        getErrorMessage(
+          e,
+          isDe ? 'Passwort konnte nicht gespeichert werden.' : 'Unable to update password'
+        )
       );
     } finally {
       setBusy(false);
@@ -70,7 +70,11 @@ export default function ResetPasswordScreen() {
           <Text style={{ fontSize: 22, fontWeight: '900', color: COLORS.dark }}>
             {isDe ? 'Neues Passwort festlegen' : 'Set New Password'}
           </Text>
-          {!token && !done ? (
+          {loading && !done ? (
+            <View style={{ paddingVertical: 20, alignItems: 'center' }}>
+              <ActivityIndicator size="large" color={COLORS.lime} />
+            </View>
+          ) : !token && !done ? (
             <>
               <Text style={{ fontSize: 13, color: COLORS.textSecondary, lineHeight: 19 }}>
                 {isDe

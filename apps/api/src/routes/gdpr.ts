@@ -29,6 +29,7 @@ export function createGdprRouter(db: DbClient): Router {
     const habitLogs = db.query('SELECT * FROM daily_habit_logs WHERE user_id = ?', [req.userId!]);
     const pointsLedger = db.query('SELECT * FROM points_ledger WHERE user_id = ?', [req.userId!]);
     const vouchers = db.query('SELECT * FROM vouchers WHERE user_id = ?', [req.userId!]);
+    const clubEventRsvps = db.query('SELECT * FROM club_event_rsvps WHERE user_id = ?', [req.userId!]);
 
     res.json({
       exportedAt: new Date().toISOString(),
@@ -38,6 +39,7 @@ export function createGdprRouter(db: DbClient): Router {
       habitLogs,
       pointsLedger,
       vouchers,
+      clubEventRsvps,
     });
   });
 
@@ -59,6 +61,27 @@ export function createGdprRouter(db: DbClient): Router {
 
   router.delete('/account', auth, (req: AuthenticatedRequest, res) => {
     db.transaction(() => {
+      const user = db.get<{ club_id: string | null }>('SELECT club_id FROM users WHERE id = ?', [
+        req.userId!,
+      ]);
+      if (user?.club_id) {
+        db.run(
+          `UPDATE running_clubs SET member_count = MAX(0, member_count - 1) WHERE id = ?`,
+          [user.club_id]
+        );
+      }
+
+      const rsvps = db.query<{ event_id: string }>(
+        'SELECT event_id FROM club_event_rsvps WHERE user_id = ?',
+        [req.userId!]
+      );
+      for (const rsvp of rsvps) {
+        db.run(
+          `UPDATE club_events SET rsvp_count = MAX(0, rsvp_count - 1) WHERE id = ?`,
+          [rsvp.event_id]
+        );
+      }
+
       db.run('DELETE FROM club_event_rsvps WHERE user_id = ?', [req.userId!]);
       db.run('DELETE FROM vouchers WHERE user_id = ?', [req.userId!]);
       db.run('DELETE FROM points_ledger WHERE user_id = ?', [req.userId!]);

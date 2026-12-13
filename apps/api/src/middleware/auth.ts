@@ -10,7 +10,12 @@ import {
 } from '@getit/shared';
 import { DbClient } from '../db/client';
 
-const TOKEN_SECRET = process.env.GETIT_AUTH_SECRET ?? 'getit-dev-eu-secret-2026';
+const TOKEN_TTL_MS = 7 * 24 * 3600 * 1000;
+const envSecret = process.env.GETIT_AUTH_SECRET?.trim() ?? '';
+if (process.env.NODE_ENV === 'production' && envSecret.length < 32) {
+  throw new Error('GETIT_AUTH_SECRET environment variable (>= 32 chars) is required in production.');
+}
+const TOKEN_SECRET = envSecret || 'getit-dev-eu-secret-2026';
 
 export interface DbUserRow {
   id: string;
@@ -21,6 +26,7 @@ export interface DbUserRow {
   age_verified_16_plus: number;
   gdpr_consent_at: string;
   eu_region: string;
+  role?: string;
   health_permissions_json: string;
   selected_pillars_json: string;
   pillar_targets_json: string;
@@ -65,8 +71,9 @@ export function serializeUser(row: DbUserRow): UserProfile {
 }
 
 export function createToken(userId: string): string {
+  const now = Date.now();
   const payload = Buffer.from(
-    JSON.stringify({ sub: userId, iat: Date.now() }),
+    JSON.stringify({ sub: userId, iat: now, exp: now + TOKEN_TTL_MS }),
     'utf8'
   ).toString('base64url');
   const sig = crypto
@@ -92,7 +99,12 @@ export function verifyToken(token: string): { sub: string } | null {
 
   try {
     const parsed = JSON.parse(Buffer.from(payload, 'base64url').toString('utf8'));
-    if (typeof parsed.sub === 'string' && parsed.sub.length > 0) {
+    if (
+      typeof parsed.sub === 'string' &&
+      parsed.sub.length > 0 &&
+      typeof parsed.exp === 'number' &&
+      Date.now() < parsed.exp
+    ) {
       return { sub: parsed.sub };
     }
     return null;
@@ -103,6 +115,7 @@ export function verifyToken(token: string): { sub: string } | null {
 
 export interface AuthenticatedRequest extends Request {
   userId?: string;
+  userRole?: string;
 }
 
 export function requireAuth(db: DbClient) {
@@ -120,13 +133,31 @@ export function requireAuth(db: DbClient) {
       return;
     }
 
-    const user = db.get<{ id: string }>('SELECT id FROM users WHERE id = ?', [verified.sub]);
+    const user = db.get<{ id: string; role?: string }>('SELECT id, role FROM users WHERE id = ?', [
+      verified.sub,
+    ]);
     if (!user) {
       res.status(401).json({ error: 'USER_NOT_FOUND', message: 'Account no longer exists' });
       return;
     }
 
     req.userId = user.id;
+    req.userRole = user.role ?? 'user';
     next();
   };
+}
+
+export function requirePartnerRole(
+  req: AuthenticatedRequest,
+  res: Response,
+  next: NextFunction
+): void {
+  if (req.userRole !== 'partner' && req.userRole !== 'admin') {
+    res.status(403).json({
+      error: 'FORBIDDEN_PARTNER_ACCESS',
+      message: 'Partner or administrator role required.',
+    });
+    return;
+  }
+  next();
 }

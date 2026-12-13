@@ -60,10 +60,10 @@ function serializeClub(row: DbClubRow): RunningClub {
 }
 
 const createClubSchema = z.object({
-  name: z.string().min(3).max(60),
-  city: z.string().min(2).max(40),
-  institution: z.string().min(2).max(60),
-  description: z.string().min(5).max(200),
+  name: z.string().trim().min(3).max(60),
+  city: z.string().trim().min(2).max(40),
+  institution: z.string().trim().min(2).max(60),
+  description: z.string().trim().min(5).max(200),
 });
 
 export function createClubsRouter(db: DbClient): Router {
@@ -123,7 +123,7 @@ export function createClubsRouter(db: DbClient): Router {
     db.transaction(() => {
       if (userRow.club_id && userRow.club_id !== clubId) {
         db.run(
-          `UPDATE running_clubs SET member_count = MAX(1, member_count - 1) WHERE id = ?`,
+          `UPDATE running_clubs SET member_count = MAX(0, member_count - 1) WHERE id = ?`,
           [userRow.club_id]
         );
       }
@@ -154,7 +154,7 @@ export function createClubsRouter(db: DbClient): Router {
       ]);
       if (prev?.club_id) {
         db.run(
-          `UPDATE running_clubs SET member_count = MAX(1, member_count - 1) WHERE id = ?`,
+          `UPDATE running_clubs SET member_count = MAX(0, member_count - 1) WHERE id = ?`,
           [prev.club_id]
         );
       }
@@ -174,9 +174,19 @@ export function createClubsRouter(db: DbClient): Router {
 
   router.post('/events/:id/rsvp', auth, (req: AuthenticatedRequest, res) => {
     const eventId = String(req.params.id);
-    const evt = db.get<{ id: string }>('SELECT id FROM club_events WHERE id = ?', [eventId]);
+    const evt = db.get<{ id: string; date_time: string }>(
+      'SELECT id, date_time FROM club_events WHERE id = ?',
+      [eventId]
+    );
     if (!evt) {
       res.status(404).json({ error: 'EVENT_NOT_FOUND' });
+      return;
+    }
+    if (new Date(evt.date_time).getTime() <= Date.now()) {
+      res.status(400).json({
+        error: 'EVENT_ALREADY_PASSED',
+        message: 'Cannot change RSVP for a past event.',
+      });
       return;
     }
 

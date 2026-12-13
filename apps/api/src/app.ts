@@ -1,4 +1,4 @@
-import express, { Express } from 'express';
+import express, { Express, NextFunction, Request, Response } from 'express';
 import cors from 'cors';
 import { EU_STORAGE_REGION } from '@getit/shared';
 import { DbClient } from './db/client';
@@ -16,13 +16,23 @@ export function createApp(db: DbClient): Express {
   app.use(express.json());
 
   app.get('/health', (_req, res) => {
-    const dbOk = db.get<{ ok: number }>('SELECT 1 as ok');
-    res.json({
-      status: dbOk?.ok === 1 ? 'ok' : 'degraded',
-      service: 'getit-api',
-      region: EU_STORAGE_REGION,
-      timestamp: new Date().toISOString(),
-    });
+    try {
+      const dbOk = db.get<{ ok: number }>('SELECT 1 as ok');
+      const healthy = dbOk?.ok === 1;
+      res.status(healthy ? 200 : 503).json({
+        status: healthy ? 'ok' : 'degraded',
+        service: 'getit-api',
+        region: EU_STORAGE_REGION,
+        timestamp: new Date().toISOString(),
+      });
+    } catch {
+      res.status(503).json({
+        status: 'degraded',
+        service: 'getit-api',
+        region: EU_STORAGE_REGION,
+        timestamp: new Date().toISOString(),
+      });
+    }
   });
 
   app.use('/api/auth', createAuthRouter(db));
@@ -32,6 +42,14 @@ export function createApp(db: DbClient): Express {
   app.use('/api/rewards', createRewardsRouter(db));
   app.use('/api/partner', createPartnerRouter(db));
   app.use('/api/gdpr', createGdprRouter(db));
+
+  app.use((err: unknown, _req: Request, res: Response, _next: NextFunction) => {
+    if (err instanceof SyntaxError && 'body' in err) {
+      res.status(400).json({ error: 'INVALID_JSON', message: 'Malformed JSON request body.' });
+      return;
+    }
+    res.status(500).json({ error: 'INTERNAL_ERROR', message: 'Internal server error.' });
+  });
 
   return app;
 }

@@ -3,6 +3,7 @@ import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import {
   ALL_PILLARS,
+  EU_STORAGE_REGION,
   LEGAL_DOCUMENTS,
   LEGAL_POLICY_VERSION,
   NUTRITION_CHALLENGE_ITEMS,
@@ -19,6 +20,7 @@ import {
   formatBattleTimeRemaining,
   formatLocalDateKey,
   formatUtcDateKey,
+  getErrorMessage,
   getTimeOfDayGreeting,
   isAtLeast16,
   isHabitCompleted,
@@ -183,6 +185,7 @@ describe('@getit/shared domain rules', () => {
       expect(privacyText).toContain('Art. 9(2)(a)');
       expect(privacyText).toContain('eu-west-1');
       expect(privacyText).toContain('16');
+      expect(privacyText).toContain('Resend');
 
       expect(termsText).toContain('MDR');
       expect(termsText).toContain('ZAG');
@@ -325,5 +328,19 @@ describe('@getit/shared domain rules', () => {
       expect(badge.descEn.length).toBeGreaterThan(0);
       expect(badge.descDe.length).toBeGreaterThan(0);
     }
+    expect(EU_STORAGE_REGION).toBe('eu-west-1');
+
+    expect(estimateMonthlyHabitRewards(['movement'], Number.NaN)).toEqual({
+      dailyPoints: 50,
+      monthlyPoints: 0,
+      estimatedVouchersPerMonth: 0,
+      estimatedMonthlySavingsEur: 0,
+    });
+
+    expect(getErrorMessage(new Error('boom'), 'fallback')).toBe('boom');
+    expect(getErrorMessage({ message: 'VOUCHER_NOT_FOUND', code: 'P0001' }, 'fallback')).toBe(
+      'VOUCHER_NOT_FOUND'
+    );
+    expect(getErrorMessage({ code: '123' }, 'fallback')).toBe('fallback');
   });
 });

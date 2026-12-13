@@ -1,14 +1,17 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Session } from '@supabase/supabase-js';
 import {
   HabitPillar,
   LEGAL_POLICY_VERSION,
+  PILLAR_LABELS,
+  REWARD_CATEGORY_LABELS,
   Reward,
   RewardCategory,
   SponsoredChallenge,
   Voucher,
   extractVoucherCode,
   formatLocalDateKey,
+  getErrorMessage,
 } from '@getit/shared';
 import { BarChart3, Building2, Camera, CheckCircle2, Download, LogOut, Pencil, Plus, QrCode, RefreshCw, Search, Sparkles, Store, X } from 'lucide-react';
 import { supabase } from './lib/supabase';
@@ -136,6 +139,13 @@ export default function App() {
   const [adminOverview, setAdminOverview] = useState<AdminOverviewPayload | null>(null);
 
   const isDe = lang === 'de';
+  const userId = session?.user?.id ?? null;
+  const dashReqSeqRef = useRef(0);
+  const validateReqSeqRef = useRef(0);
+  const activeUserIdRef = useRef<string | null>(null);
+  const isDeRef = useRef(isDe);
+  activeUserIdRef.current = userId;
+  isDeRef.current = isDe;
 
   const last7Days = useMemo(() => buildLast7DaysSeries(history), [history]);
   const filteredHistory = useMemo(
@@ -155,10 +165,15 @@ export default function App() {
   const maxDailyCount = Math.max(1, ...last7Days.map((d) => d.count));
 
   useEffect(() => {
-    supabase.auth.getSession().then(({ data }) => {
-      setSession(data.session);
-      setAuthReady(true);
-    });
+    supabase.auth
+      .getSession()
+      .then(({ data }) => {
+        setSession(data.session);
+        setAuthReady(true);
+      })
+      .catch(() => {
+        setAuthReady(true);
+      });
     const { data: sub } = supabase.auth.onAuthStateChange((event, nextSession) => {
       if (event === 'PASSWORD_RECOVERY') {
         setRecoveryMode(true);
@@ -172,6 +187,26 @@ export default function App() {
         setStatusMsg(null);
         setErrorMsg(null);
         setSelectedPartnerId('');
+        setCodeInput('');
+        setOfferTitle('');
+        setOfferDesc('');
+        setChalTitle('');
+        setChalGoal('');
+        setEditingOfferId(null);
+        setEditOfferCost('200');
+        setEditOfferDiscount('');
+        setLedgerSearch('');
+        setScannerOpen(false);
+        setNewPassword('');
+        setRecoveryMsg(null);
+        setRecoveryError(null);
+        setShowB2bQuote(false);
+        setB2bQuoteOrg('');
+        setB2bQuoteEmail('');
+        setB2bQuoteNotes('');
+        setB2bQuoteConsent(false);
+        setB2bQuoteStatus(null);
+        setB2bQuoteError(null);
         if (event === 'SIGNED_OUT') {
           setRecoveryMode(false);
         }
@@ -181,8 +216,14 @@ export default function App() {
     return () => sub.subscription.unsubscribe();
   }, []);
 
+  useEffect(() => {
+    setGeneratedInvite(null);
+  }, [selectedPartnerId]);
+
   const loadDashboard = useCallback(async () => {
-    if (!session) return;
+    if (!userId) return;
+    const reqSeq = ++dashReqSeqRef.current;
+    const reqUserId = userId;
     setLoadingDash(true);
     try {
       const [dashRes, histRes, adminRes] = await Promise.all([
@@ -190,6 +231,9 @@ export default function App() {
         supabase.rpc('partner_get_redemption_history'),
         supabase.rpc('admin_get_overview'),
       ]);
+      if (reqSeq !== dashReqSeqRef.current || activeUserIdRef.current !== reqUserId) {
+        return;
+      }
       if (dashRes.error) throw dashRes.error;
       const payload = dashRes.data as unknown as DashboardPayload;
       setDashboard(payload);
@@ -199,45 +243,57 @@ export default function App() {
       if (!adminRes.error && adminRes.data) {
         const ov = adminRes.data as unknown as AdminOverviewPayload;
         setAdminOverview(ov.isAdmin ? ov : null);
+      } else {
+        setAdminOverview(null);
       }
       if (payload.partners.length > 0) {
         setSelectedPartnerId((prev) =>
           payload.partners.some((p) => p.id === prev) ? prev : payload.partners[0].id
         );
+      } else {
+        setSelectedPartnerId('');
       }
     } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : 'Unable to load dashboard');
+      if (reqSeq !== dashReqSeqRef.current || activeUserIdRef.current !== reqUserId) {
+        return;
+      }
+      setErrorMsg(
+        getErrorMessage(
+          err,
+          isDeRef.current ? 'Dashboard konnte nicht geladen werden.' : 'Unable to load dashboard'
+        )
+      );
     } finally {
-      setLoadingDash(false);
+      if (reqSeq === dashReqSeqRef.current) {
+        setLoadingDash(false);
+      }
     }
-  }, [session]);
+  }, [userId]);
 
   useEffect(() => {
     loadDashboard();
   }, [loadDashboard]);
 
   useEffect(() => {
-    if (!session) return;
-    const channel = supabase
-      .channel('partner-vouchers-feed')
-      .on(
-        'postgres_changes',
-        { event: '*', schema: 'public', table: 'vouchers' },
-        () => {
-          loadDashboard();
-        }
-      )
-      .subscribe();
+    if (!userId) return;
+    const refreshIfVisible = () => {
+      if (document.visibilityState === 'visible') {
+        void loadDashboard();
+      }
+    };
+    const intervalId = window.setInterval(refreshIfVisible, 30000);
+    document.addEventListener('visibilitychange', refreshIfVisible);
 
     return () => {
-      supabase.removeChannel(channel);
+      window.clearInterval(intervalId);
+      document.removeEventListener('visibilitychange', refreshIfVisible);
     };
-  }, [session, loadDashboard]);
+  }, [userId, loadDashboard]);
 
   if (!authReady) {
     return (
       <div className="min-h-screen flex items-center justify-center bg-canvas text-dark font-bold">
-        Loading getit! Partner Portal...
+        {isDe ? 'getit! Partner-Portal wird geladen...' : 'Loading getit! Partner Portal...'}
       </div>
     );
   }
@@ -261,12 +317,17 @@ export default function App() {
         const { error } = await supabase.auth.updateUser({ password: newPassword });
         if (error) throw error;
         setNewPassword('');
-        setRecoveryMsg(
-          isDe ? 'Neues Passwort gespeichert!' : 'New password saved!'
-        );
+        setRecoveryMsg(null);
+        setRecoveryError(null);
+        setStatusMsg(isDe ? 'Neues Passwort gespeichert!' : 'New password saved!');
         setRecoveryMode(false);
       } catch (err) {
-        setRecoveryError(err instanceof Error ? err.message : 'Failed to update password');
+        setRecoveryError(
+          getErrorMessage(
+            err,
+            isDe ? 'Passwort konnte nicht aktualisiert werden.' : 'Failed to update password'
+          )
+        );
       } finally {
         setBusy(false);
       }
@@ -324,7 +385,12 @@ export default function App() {
             </button>
             <button
               type="button"
-              onClick={() => setRecoveryMode(false)}
+              onClick={() => {
+                setNewPassword('');
+                setRecoveryMsg(null);
+                setRecoveryError(null);
+                setRecoveryMode(false);
+              }}
               className="rounded-full border border-border px-4 py-2.5 text-xs font-bold text-dark"
             >
               {isDe ? 'Abbrechen' : 'Cancel'}
@@ -348,6 +414,7 @@ export default function App() {
   const handleValidate = async (rawCode?: string) => {
     const normalized = extractVoucherCode(rawCode ?? codeInput);
     if (!normalized) return;
+    const reqSeq = ++validateReqSeqRef.current;
     setCodeInput(normalized);
     setBusy(true);
     setErrorMsg(null);
@@ -355,6 +422,7 @@ export default function App() {
 
     try {
       const { data, error } = await supabase.rpc('partner_validate_voucher', { p_code: normalized });
+      if (reqSeq !== validateReqSeqRef.current) return;
       if (error) throw error;
       const res = data as unknown as { valid: boolean; voucher: Voucher; reason?: string };
       setValidatedVoucher(res.voucher);
@@ -370,10 +438,13 @@ export default function App() {
         );
       }
     } catch (err) {
+      if (reqSeq !== validateReqSeqRef.current) return;
       setValidatedVoucher(null);
-      setErrorMsg(err instanceof Error ? err.message : 'Validation failed');
+      setErrorMsg(getErrorMessage(err, isDe ? 'Prüfung fehlgeschlagen.' : 'Validation failed'));
     } finally {
-      setBusy(false);
+      if (reqSeq === validateReqSeqRef.current) {
+        setBusy(false);
+      }
     }
   };
 
@@ -381,6 +452,7 @@ export default function App() {
     if (!validatedVoucher) return;
     setBusy(true);
     setErrorMsg(null);
+    setStatusMsg(null);
     try {
       const { data, error } = await supabase.rpc('partner_redeem_voucher', {
         p_code: validatedVoucher.code,
@@ -388,10 +460,14 @@ export default function App() {
       if (error) throw error;
       const res = data as unknown as { voucher: Voucher; commissionEarnedEur: number };
       setValidatedVoucher(res.voucher);
-      setStatusMsg(`Redeemed! Commission recorded: €${Number(res.commissionEarnedEur).toFixed(2)}`);
+      setStatusMsg(
+        isDe
+          ? `Eingelöst! Provision verbucht: €${Number(res.commissionEarnedEur).toFixed(2)}`
+          : `Redeemed! Commission recorded: €${Number(res.commissionEarnedEur).toFixed(2)}`
+      );
       await loadDashboard();
     } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : 'Redemption failed');
+      setErrorMsg(getErrorMessage(err, isDe ? 'Einlösung fehlgeschlagen.' : 'Redemption failed'));
     } finally {
       setBusy(false);
     }
@@ -399,26 +475,74 @@ export default function App() {
 
   const handleCreateOffer = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!selectedPartnerId || !offerTitle.trim() || !offerDesc.trim()) return;
-    setBusy(true);
     setErrorMsg(null);
+    setStatusMsg(null);
+    if (!selectedPartnerId) {
+      setErrorMsg(
+        isDe
+          ? 'Kein verknüpftes Partner-Geschäft ausgewählt.'
+          : 'No linked partner organization selected.'
+      );
+      return;
+    }
+    const title = offerTitle.trim();
+    const desc = offerDesc.trim();
+    const discount = offerDiscount.trim();
+    const parsedCost = Number(offerCost);
+    if (title.length < 2 || title.length > 120) {
+      setErrorMsg(
+        isDe
+          ? 'Angebotstitel muss zwischen 2 und 120 Zeichen lang sein.'
+          : 'Offer title must be between 2 and 120 characters.'
+      );
+      return;
+    }
+    if (desc.length < 2 || desc.length > 500) {
+      setErrorMsg(
+        isDe
+          ? 'Beschreibung muss zwischen 2 und 500 Zeichen lang sein.'
+          : 'Description must be between 2 and 500 characters.'
+      );
+      return;
+    }
+    if (discount.length < 2 || discount.length > 60) {
+      setErrorMsg(
+        isDe
+          ? 'Rabatt-Label muss zwischen 2 und 60 Zeichen lang sein.'
+          : 'Discount label must be between 2 and 60 characters.'
+      );
+      return;
+    }
+    if (!Number.isFinite(parsedCost) || parsedCost < 50 || parsedCost > 100000) {
+      setErrorMsg(
+        isDe
+          ? 'Punktepreis muss zwischen 50 und 100.000 liegen.'
+          : 'Points cost must be between 50 and 100,000.'
+      );
+      return;
+    }
+    setBusy(true);
     try {
       const { error } = await supabase.rpc('partner_create_offer', {
         p_partner_id: selectedPartnerId,
-        p_title: offerTitle.trim(),
-        p_description: offerDesc.trim(),
+        p_title: title,
+        p_description: desc,
         p_category: offerCategory,
-        p_points_cost: Number(offerCost) || 200,
-        p_discount_label: offerDiscount.trim() || '20% OFF',
+        p_points_cost: Math.round(parsedCost),
+        p_discount_label: discount,
         p_expiry_hours: 48,
       });
       if (error) throw error;
       setOfferTitle('');
       setOfferDesc('');
-      setStatusMsg('New offer published live to the mobile app Rewards Marketplace!');
+      setStatusMsg(
+        isDe
+          ? 'Neues Angebot live im Marktplatz der App veröffentlicht!'
+          : 'New offer published live to the mobile app Rewards Marketplace!'
+      );
       await loadDashboard();
     } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : 'Failed to create offer');
+      setErrorMsg(getErrorMessage(err, isDe ? 'Angebot konnte nicht erstellt werden.' : 'Failed to create offer'));
     } finally {
       setBusy(false);
     }
@@ -427,6 +551,7 @@ export default function App() {
   const handleToggleOffer = async (offer: Reward) => {
     setBusy(true);
     setErrorMsg(null);
+    setStatusMsg(null);
     try {
       const { error } = await supabase.rpc('partner_toggle_offer', {
         p_reward_id: offer.id,
@@ -435,7 +560,9 @@ export default function App() {
       if (error) throw error;
       await loadDashboard();
     } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : 'Failed to update offer status');
+      setErrorMsg(
+        getErrorMessage(err, isDe ? 'Angebotsstatus konnte nicht aktualisiert werden.' : 'Failed to update offer status')
+      );
     } finally {
       setBusy(false);
     }
@@ -444,6 +571,7 @@ export default function App() {
   const handleRestockOffer = async (offer: Reward, delta: number) => {
     setBusy(true);
     setErrorMsg(null);
+    setStatusMsg(null);
     try {
       const { error } = await supabase.rpc('partner_update_offer', {
         p_reward_id: offer.id,
@@ -457,7 +585,7 @@ export default function App() {
       );
       await loadDashboard();
     } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : 'Failed to restock offer');
+      setErrorMsg(getErrorMessage(err, isDe ? 'Bestand konnte nicht erhöht werden.' : 'Failed to restock offer'));
     } finally {
       setBusy(false);
     }
@@ -470,26 +598,40 @@ export default function App() {
   };
 
   const handleSaveEditOffer = async (offerId: string) => {
+    setErrorMsg(null);
+    setStatusMsg(null);
     const parsedCost = Number(editOfferCost);
-    if (!Number.isFinite(parsedCost) || parsedCost < 50) {
-      setErrorMsg(isDe ? 'Punktepreis muss mindestens 50 sein.' : 'Points cost must be at least 50.');
+    const trimmedDiscount = editOfferDiscount.trim();
+    if (!Number.isFinite(parsedCost) || parsedCost < 50 || parsedCost > 100000) {
+      setErrorMsg(
+        isDe
+          ? 'Punktepreis muss zwischen 50 und 100.000 liegen.'
+          : 'Points cost must be between 50 and 100,000.'
+      );
+      return;
+    }
+    if (trimmedDiscount.length < 2 || trimmedDiscount.length > 60) {
+      setErrorMsg(
+        isDe
+          ? 'Rabatt-Label muss zwischen 2 und 60 Zeichen lang sein.'
+          : 'Discount label must be between 2 and 60 characters.'
+      );
       return;
     }
     setBusy(true);
-    setErrorMsg(null);
     try {
       const { error } = await supabase.rpc('partner_update_offer', {
         p_reward_id: offerId,
         p_stock_delta: 0,
         p_points_cost: Math.round(parsedCost),
-        p_discount_label: editOfferDiscount.trim() || undefined,
+        p_discount_label: trimmedDiscount,
       });
       if (error) throw error;
       setEditingOfferId(null);
       setStatusMsg(isDe ? 'Angebot aktualisiert!' : 'Offer updated!');
       await loadDashboard();
     } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : 'Failed to update offer');
+      setErrorMsg(getErrorMessage(err, isDe ? 'Angebot konnte nicht aktualisiert werden.' : 'Failed to update offer'));
     } finally {
       setBusy(false);
     }
@@ -497,25 +639,69 @@ export default function App() {
 
   const handleCreateChallenge = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!selectedPartnerId || !chalTitle.trim() || !chalGoal.trim()) return;
-    setBusy(true);
     setErrorMsg(null);
+    setStatusMsg(null);
+    if (!selectedPartnerId) {
+      setErrorMsg(
+        isDe
+          ? 'Kein verknüpftes Partner-Geschäft ausgewählt.'
+          : 'No linked partner organization selected.'
+      );
+      return;
+    }
+    const title = chalTitle.trim();
+    const goal = chalGoal.trim();
+    const parsedPoints = Number(chalPoints);
+    const parsedBudget = Number(chalBudget);
+    if (title.length < 2 || title.length > 120) {
+      setErrorMsg(
+        isDe
+          ? 'Challenge-Titel muss zwischen 2 und 120 Zeichen lang sein.'
+          : 'Challenge title must be between 2 and 120 characters.'
+      );
+      return;
+    }
+    if (goal.length < 2 || goal.length > 500) {
+      setErrorMsg(
+        isDe
+          ? 'Zielbeschreibung muss zwischen 2 und 500 Zeichen lang sein.'
+          : 'Goal description must be between 2 and 500 characters.'
+      );
+      return;
+    }
+    if (!Number.isFinite(parsedPoints) || parsedPoints < 10 || parsedPoints > 1000) {
+      setErrorMsg(
+        isDe
+          ? 'Bonuspunkte müssen zwischen 10 und 1.000 liegen.'
+          : 'Bonus points must be between 10 and 1,000.'
+      );
+      return;
+    }
+    if (!Number.isFinite(parsedBudget) || parsedBudget < 0 || parsedBudget > 1000000) {
+      setErrorMsg(
+        isDe
+          ? 'Budget muss zwischen €0 und €1.000.000 liegen.'
+          : 'Budget must be between €0 and €1,000,000.'
+      );
+      return;
+    }
+    setBusy(true);
     try {
       const { error } = await supabase.rpc('partner_create_challenge', {
         p_partner_id: selectedPartnerId,
-        p_title: chalTitle.trim(),
+        p_title: title,
         p_pillar: chalPillar,
-        p_goal_description: chalGoal.trim(),
-        p_bonus_points: Number(chalPoints) || 100,
-        p_budget_eur: Number(chalBudget) || 2000,
+        p_goal_description: goal,
+        p_bonus_points: Math.round(parsedPoints),
+        p_budget_eur: Math.round(parsedBudget),
       });
       if (error) throw error;
       setChalTitle('');
       setChalGoal('');
-      setStatusMsg('Sponsored challenge launched!');
+      setStatusMsg(isDe ? 'Gesponserte Challenge gestartet!' : 'Sponsored challenge launched!');
       await loadDashboard();
     } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : 'Failed to create challenge');
+      setErrorMsg(getErrorMessage(err, isDe ? 'Challenge konnte nicht gestartet werden.' : 'Failed to create challenge'));
     } finally {
       setBusy(false);
     }
@@ -528,8 +714,11 @@ export default function App() {
     const link = document.createElement('a');
     link.href = url;
     link.download = `getit-partner-redemptions-${formatLocalDateKey()}.csv`;
+    link.style.display = 'none';
+    document.body.appendChild(link);
     link.click();
-    URL.revokeObjectURL(url);
+    document.body.removeChild(link);
+    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
   };
 
   return (
@@ -557,7 +746,7 @@ export default function App() {
               onClick={loadDashboard}
               disabled={loadingDash}
               className="rounded-full bg-canvas p-2 text-dark hover:bg-border"
-              title="Refresh"
+              title={isDe ? 'Aktualisieren' : 'Refresh'}
             >
               <RefreshCw className={`h-4 w-4 ${loadingDash ? 'animate-spin' : ''}`} />
             </button>
@@ -607,12 +796,14 @@ export default function App() {
                 {isDe ? 'B2B-Lizenzen' : 'B2B Licensing'}
               </p>
               <p className="text-sm font-bold mt-2">
-                {isDe ? 'Schulen' : 'Schools'} €{dashboard.kpis.b2bSchoolMonthlyEur.toFixed(2)}/mo •{' '}
-                {isDe ? 'Firmen' : 'Employers'} €{dashboard.kpis.b2bEmployerMonthlyEur.toFixed(2)}/mo
+                {isDe ? 'Schulen' : 'Schools'} €{dashboard.kpis.b2bSchoolMonthlyEur.toFixed(2)}
+                {isDe ? '/Mon.' : '/mo'} •{' '}
+                {isDe ? 'Firmen' : 'Employers'} €{dashboard.kpis.b2bEmployerMonthlyEur.toFixed(2)}
+                {isDe ? '/Mon.' : '/mo'}
               </p>
               <p className="text-xs text-sage mt-1">
                 {isDe ? 'Community-Spenden' : 'Community donated'}:{' '}
-                {dashboard.kpis.donatedPointsTotal.toLocaleString()} pts
+                {dashboard.kpis.donatedPointsTotal.toLocaleString(isDe ? 'de-DE' : 'en-US')} pts
               </p>
             </div>
           </section>
@@ -638,8 +829,10 @@ export default function App() {
                 <span>{lang === 'de' ? 'Gutschein-Kasse (Validator)' : 'Checkout Voucher Validator'}</span>
               </div>
               <button
+                type="button"
+                disabled={busy}
                 onClick={() => setScannerOpen(true)}
-                className="inline-flex items-center gap-1.5 rounded-full bg-dark px-3.5 py-2 text-xs font-bold text-lime"
+                className="inline-flex items-center gap-1.5 rounded-full bg-dark px-3.5 py-2 text-xs font-bold text-lime disabled:opacity-50"
               >
                 <Camera className="h-3.5 w-3.5" />
                 {isDe ? 'QR scannen' : 'Scan QR'}
@@ -671,14 +864,18 @@ export default function App() {
             {dashboard && dashboard.activeSampleVouchers.length > 0 && (
               <div className="space-y-1.5">
                 <p className="text-[11px] font-bold text-muted">
-                  Active customer vouchers for your store:
+                  {isDe
+                    ? 'Aktive Kunden-Gutscheine für dein Geschäft:'
+                    : 'Active customer vouchers for your store:'}
                 </p>
                 <div className="flex flex-wrap gap-1.5">
                   {dashboard.activeSampleVouchers.map((v) => (
                     <button
+                      type="button"
                       key={v.code}
+                      disabled={busy}
                       onClick={() => handleValidate(v.code)}
-                      className="rounded-full bg-canvas border border-border px-3 py-1 text-xs font-bold hover:border-dark"
+                      className="rounded-full bg-canvas border border-border px-3 py-1 text-xs font-bold hover:border-dark disabled:opacity-50"
                     >
                       {v.code}
                     </button>
@@ -723,6 +920,13 @@ export default function App() {
             </div>
 
             <form onSubmit={handleCreateOffer} className="space-y-3">
+              {!selectedPartnerId && (
+                <p className="rounded-xl border border-border bg-canvas px-3.5 py-2 text-xs text-muted">
+                  {isDe
+                    ? 'Für Angebote ist ein verknüpftes Partner-Geschäft erforderlich.'
+                    : 'A linked partner organization is required to publish offers.'}
+                </p>
+              )}
               {dashboard && dashboard.partners.length > 1 && (
                 <select
                   value={selectedPartnerId}
@@ -742,50 +946,61 @@ export default function App() {
                 onChange={(e) => setOfferCategory(e.target.value as RewardCategory)}
                 className="w-full rounded-xl border border-border bg-canvas px-3.5 py-2 text-sm"
               >
-                <option value="fresh_food">Fresh Food & Supermarkets</option>
-                <option value="drugstore">Drugstores</option>
-                <option value="sports_wellness">Sports & Wellness</option>
+                <option value="fresh_food">{REWARD_CATEGORY_LABELS[lang].fresh_food}</option>
+                <option value="drugstore">{REWARD_CATEGORY_LABELS[lang].drugstore}</option>
+                <option value="sports_wellness">{REWARD_CATEGORY_LABELS[lang].sports_wellness}</option>
               </select>
 
               <input
                 required
+                minLength={2}
+                maxLength={120}
                 value={offerTitle}
                 onChange={(e) => setOfferTitle(e.target.value)}
-                placeholder="Offer title (e.g. 25% off Organic Berries)"
+                placeholder={
+                  isDe
+                    ? 'Angebotstitel (z. B. 25% auf Bio-Beeren)'
+                    : 'Offer title (e.g. 25% off Organic Berries)'
+                }
                 className="w-full rounded-xl border border-border bg-canvas px-3.5 py-2 text-sm"
               />
 
               <input
                 required
+                minLength={2}
+                maxLength={500}
                 value={offerDesc}
                 onChange={(e) => setOfferDesc(e.target.value)}
-                placeholder="Conditions / description"
+                placeholder={isDe ? 'Bedingungen / Beschreibung' : 'Conditions / description'}
                 className="w-full rounded-xl border border-border bg-canvas px-3.5 py-2 text-sm"
               />
 
               <div className="grid grid-cols-2 gap-3">
                 <input
                   required
+                  minLength={2}
+                  maxLength={60}
                   value={offerDiscount}
                   onChange={(e) => setOfferDiscount(e.target.value)}
-                  placeholder="25% OFF"
+                  placeholder={isDe ? '25% RABATT' : '25% OFF'}
                   className="rounded-xl border border-border bg-canvas px-3.5 py-2 text-sm"
                 />
                 <input
                   required
                   type="number"
                   min={50}
+                  max={100000}
                   value={offerCost}
                   onChange={(e) => setOfferCost(e.target.value)}
-                  placeholder="Points cost"
+                  placeholder={isDe ? 'Punktepreis' : 'Points cost'}
                   className="rounded-xl border border-border bg-canvas px-3.5 py-2 text-sm"
                 />
               </div>
 
               <button
                 type="submit"
-                disabled={busy}
-                className="w-full rounded-full bg-lime py-2.5 text-sm font-extrabold text-dark"
+                disabled={busy || !selectedPartnerId}
+                className="w-full rounded-full bg-lime py-2.5 text-sm font-extrabold text-dark disabled:opacity-50"
               >
                 {isDe ? 'Live im Marktplatz veröffentlichen' : 'Publish Live to Marketplace'}
               </button>
@@ -858,15 +1073,18 @@ export default function App() {
                       <input
                         type="number"
                         min={50}
+                        max={100000}
                         value={editOfferCost}
                         onChange={(e) => setEditOfferCost(e.target.value)}
-                        aria-label="Points cost"
+                        aria-label={isDe ? 'Punktepreis' : 'Points cost'}
                         className="w-24 rounded-xl border border-border bg-surface px-2.5 py-1 text-xs font-bold"
                       />
                       <input
+                        minLength={2}
+                        maxLength={60}
                         value={editOfferDiscount}
                         onChange={(e) => setEditOfferDiscount(e.target.value)}
-                        aria-label="Discount label"
+                        aria-label={isDe ? 'Rabatt-Label' : 'Discount label'}
                         className="flex-1 min-w-[110px] rounded-xl border border-border bg-surface px-2.5 py-1 text-xs font-bold"
                       />
                       <button
@@ -898,52 +1116,80 @@ export default function App() {
             </div>
 
             <form onSubmit={handleCreateChallenge} className="space-y-3">
+              {!selectedPartnerId && (
+                <p className="rounded-xl border border-border bg-canvas px-3.5 py-2 text-xs text-muted">
+                  {isDe
+                    ? 'Für gesponserte Challenges ist ein verknüpftes Partner-Geschäft erforderlich.'
+                    : 'A linked partner organization is required to launch sponsored challenges.'}
+                </p>
+              )}
+              {dashboard && dashboard.partners.length > 1 && (
+                <select
+                  value={selectedPartnerId}
+                  onChange={(e) => setSelectedPartnerId(e.target.value)}
+                  className="w-full rounded-xl border border-border bg-canvas px-3.5 py-2 text-sm"
+                >
+                  {dashboard.partners.map((p) => (
+                    <option key={p.id} value={p.id}>
+                      {p.name}
+                    </option>
+                  ))}
+                </select>
+              )}
               <select
                 value={chalPillar}
                 onChange={(e) => setChalPillar(e.target.value as HabitPillar)}
                 className="w-full rounded-xl border border-border bg-canvas px-3.5 py-2 text-sm"
               >
-                <option value="movement">Movement</option>
-                <option value="nutrition">Nutrition</option>
-                <option value="sleep">Sleep</option>
-                <option value="screen_time">Screen Time</option>
+                <option value="movement">{PILLAR_LABELS[lang].movement.title}</option>
+                <option value="nutrition">{PILLAR_LABELS[lang].nutrition.title}</option>
+                <option value="sleep">{PILLAR_LABELS[lang].sleep.title}</option>
+                <option value="screen_time">{PILLAR_LABELS[lang].screen_time.title}</option>
               </select>
               <input
                 required
+                minLength={2}
+                maxLength={120}
                 value={chalTitle}
                 onChange={(e) => setChalTitle(e.target.value)}
-                placeholder="Challenge title"
+                placeholder={isDe ? 'Challenge-Titel' : 'Challenge title'}
                 className="w-full rounded-xl border border-border bg-canvas px-3.5 py-2 text-sm"
               />
               <input
                 required
+                minLength={2}
+                maxLength={500}
                 value={chalGoal}
                 onChange={(e) => setChalGoal(e.target.value)}
-                placeholder="Goal description"
+                placeholder={isDe ? 'Zielbeschreibung' : 'Goal description'}
                 className="w-full rounded-xl border border-border bg-canvas px-3.5 py-2 text-sm"
               />
               <div className="grid grid-cols-2 gap-3">
                 <input
+                  required
                   type="number"
                   min={10}
+                  max={1000}
                   value={chalPoints}
                   onChange={(e) => setChalPoints(e.target.value)}
-                  placeholder="Bonus points"
+                  placeholder={isDe ? 'Bonuspunkte' : 'Bonus points'}
                   className="rounded-xl border border-border bg-canvas px-3.5 py-2 text-sm"
                 />
                 <input
+                  required
                   type="number"
-                  min={100}
+                  min={0}
+                  max={1000000}
                   value={chalBudget}
                   onChange={(e) => setChalBudget(e.target.value)}
-                  placeholder="Budget (€)"
+                  placeholder={isDe ? 'Budget (€)' : 'Budget (€)'}
                   className="rounded-xl border border-border bg-canvas px-3.5 py-2 text-sm"
                 />
               </div>
               <button
                 type="submit"
-                disabled={busy}
-                className="w-full rounded-full bg-dark py-2.5 text-sm font-extrabold text-lime"
+                disabled={busy || !selectedPartnerId}
+                className="w-full rounded-full bg-dark py-2.5 text-sm font-extrabold text-lime disabled:opacity-50"
               >
                 {isDe ? 'Gesponserte Challenge starten' : 'Launch Sponsored Challenge'}
               </button>
@@ -954,10 +1200,12 @@ export default function App() {
                 <div key={c.id} className="flex items-center justify-between gap-2 text-xs">
                   <div>
                     <span className="font-extrabold text-dark">{c.title}</span> (+{c.bonusPoints} pts) —{' '}
-                    <span className="text-muted">€{c.budgetEur} budget</span>
+                    <span className="text-muted">
+                      €{c.budgetEur} {isDe ? 'Budget' : 'budget'}
+                    </span>
                   </div>
                   <span className="rounded-full bg-canvas border border-border px-2.5 py-0.5 font-bold text-dark">
-                    {c.participantsCount} joined
+                    {c.participantsCount} {isDe ? 'Teilnehmer' : 'joined'}
                   </span>
                 </div>
               ))}
@@ -986,7 +1234,11 @@ export default function App() {
                         className={`w-full rounded-t-xl transition-all ${
                           d.count > 0 ? 'bg-lime border border-dark/20' : 'bg-canvas'
                         }`}
-                        title={`${d.iso}: ${d.count} redemptions (€${d.eur.toFixed(2)})`}
+                        title={
+                          isDe
+                            ? `${d.iso}: ${d.count} Einlösungen (€${d.eur.toFixed(2)})`
+                            : `${d.iso}: ${d.count} redemptions (€${d.eur.toFixed(2)})`
+                        }
                       />
                     </div>
                     <span className="text-[10px] font-bold text-muted">{d.label}</span>
@@ -1025,7 +1277,7 @@ export default function App() {
               <div className="flex justify-between text-xs font-bold mb-1">
                 <span className="text-sage">{isDe ? 'Aktive Plätze' : 'Active seats'}</span>
                 <span className="text-lime">
-                  {b2bSeats.toLocaleString()} {isDe ? 'Nutzer' : 'users'}
+                  {b2bSeats.toLocaleString(isDe ? 'de-DE' : 'en-US')} {isDe ? 'Nutzer' : 'users'}
                 </span>
               </div>
               <input
@@ -1044,7 +1296,7 @@ export default function App() {
                   {isDe ? 'Monatlich' : 'Monthly'}
                 </p>
                 <p className="text-lg font-black text-lime">
-                  €{b2bEstimate.monthlyEur.toLocaleString()}
+                  €{b2bEstimate.monthlyEur.toLocaleString(isDe ? 'de-DE' : 'en-US')}
                 </p>
               </div>
               <div>
@@ -1052,7 +1304,7 @@ export default function App() {
                   {isDe ? 'Jährlich' : 'Annual'}
                 </p>
                 <p className="text-lg font-black text-canvas">
-                  €{b2bEstimate.annualEur.toLocaleString()}
+                  €{b2bEstimate.annualEur.toLocaleString(isDe ? 'de-DE' : 'en-US')}
                 </p>
               </div>
               <div>
@@ -1060,7 +1312,7 @@ export default function App() {
                   {isDe ? 'Gewohnheiten/Mon.' : 'Est. Habits/mo'}
                 </p>
                 <p className="text-lg font-black text-lime">
-                  {b2bEstimate.estimatedHabitsPerMonth.toLocaleString()}
+                  {b2bEstimate.estimatedHabitsPerMonth.toLocaleString(isDe ? 'de-DE' : 'en-US')}
                 </p>
               </div>
             </div>
@@ -1069,20 +1321,18 @@ export default function App() {
               <button
                 type="button"
                 onClick={() => {
-                  setShowB2bQuote((prev) => {
-                    const next = !prev;
-                    if (next) {
-                      if (!b2bQuoteOrg && dashboard?.partners[0]?.name) {
-                        setB2bQuoteOrg(dashboard.partners[0].name);
-                      }
-                      if (!b2bQuoteEmail && session?.user?.email) {
-                        setB2bQuoteEmail(session.user.email);
-                      }
-                      setB2bQuoteStatus(null);
-                      setB2bQuoteError(null);
+                  const next = !showB2bQuote;
+                  setShowB2bQuote(next);
+                  if (next) {
+                    if (!b2bQuoteOrg && dashboard?.partners[0]?.name) {
+                      setB2bQuoteOrg(dashboard.partners[0].name);
                     }
-                    return next;
-                  });
+                    if (!b2bQuoteEmail && session?.user?.email) {
+                      setB2bQuoteEmail(session.user.email);
+                    }
+                    setB2bQuoteStatus(null);
+                    setB2bQuoteError(null);
+                  }
                 }}
                 className="w-full rounded-full border border-lime py-2 text-xs font-extrabold text-lime hover:bg-lime hover:text-dark transition"
               >
@@ -1101,11 +1351,30 @@ export default function App() {
                     e.preventDefault();
                     setB2bQuoteError(null);
                     setB2bQuoteStatus(null);
-                    if (b2bQuoteOrg.trim().length < 2) {
+                    const trimmedOrg = b2bQuoteOrg.trim();
+                    const trimmedEmail = b2bQuoteEmail.trim().toLowerCase();
+                    const trimmedNotes = b2bQuoteNotes.trim();
+                    if (trimmedOrg.length < 2 || trimmedOrg.length > 120) {
                       setB2bQuoteError(
                         isDe
-                          ? 'Bitte Organisationsnamen (mind. 2 Zeichen) angeben.'
-                          : 'Please enter an organization name (min. 2 characters).'
+                          ? 'Bitte Organisationsnamen (2–120 Zeichen) angeben.'
+                          : 'Please enter an organization name (2–120 characters).'
+                      );
+                      return;
+                    }
+                    if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(trimmedEmail)) {
+                      setB2bQuoteError(
+                        isDe
+                          ? 'Bitte eine gültige dienstliche E-Mail-Adresse angeben.'
+                          : 'Please enter a valid work email address.'
+                      );
+                      return;
+                    }
+                    if (trimmedNotes.length > 1000) {
+                      setB2bQuoteError(
+                        isDe
+                          ? 'Notizen dürfen maximal 1.000 Zeichen lang sein.'
+                          : 'Notes must be 1,000 characters or fewer.'
                       );
                       return;
                     }
@@ -1120,11 +1389,11 @@ export default function App() {
                     setB2bQuoteBusy(true);
                     try {
                       const { error: insertErr } = await supabase.from('b2b_inquiries').insert({
-                        organization_name: b2bQuoteOrg.trim(),
+                        organization_name: trimmedOrg,
                         organization_type: b2bPlan,
-                        contact_email: b2bQuoteEmail.trim().toLowerCase(),
+                        contact_email: trimmedEmail,
                         estimated_seats: b2bSeats,
-                        notes: b2bQuoteNotes.trim(),
+                        notes: trimmedNotes,
                         gdpr_consent_accepted: true,
                         consent_version: LEGAL_POLICY_VERSION,
                         source: 'partner_portal',
@@ -1137,9 +1406,17 @@ export default function App() {
                       );
                       setB2bQuoteNotes('');
                       setB2bQuoteConsent(false);
+                      if (adminOverview?.isAdmin) {
+                        await loadDashboard();
+                      }
                     } catch (err) {
                       setB2bQuoteError(
-                        err instanceof Error ? err.message : 'Unable to submit B2B quote request'
+                        getErrorMessage(
+                          err,
+                          isDe
+                            ? 'B2B-Anfrage konnte nicht gesendet werden.'
+                            : 'Unable to submit B2B quote request'
+                        )
                       );
                     } finally {
                       setB2bQuoteBusy(false);
@@ -1149,6 +1426,8 @@ export default function App() {
                 >
                   <input
                     required
+                    minLength={2}
+                    maxLength={120}
                     value={b2bQuoteOrg}
                     onChange={(e) => setB2bQuoteOrg(e.target.value)}
                     placeholder={isDe ? 'Schule / Unternehmen' : 'School / Company Name'}
@@ -1157,12 +1436,14 @@ export default function App() {
                   <input
                     required
                     type="email"
+                    maxLength={254}
                     value={b2bQuoteEmail}
                     onChange={(e) => setB2bQuoteEmail(e.target.value)}
                     placeholder={isDe ? 'Dienstliche E-Mail' : 'Work email address'}
                     className="w-full rounded-xl bg-[#1D2E23] border border-[#2B4032] px-3 py-2 text-xs text-canvas placeholder:text-sage outline-none focus:border-lime"
                   />
                   <input
+                    maxLength={1000}
                     value={b2bQuoteNotes}
                     onChange={(e) => setB2bQuoteNotes(e.target.value)}
                     placeholder={isDe ? 'Optional: Starttermin oder Fragen' : 'Optional: target launch date or notes'}
@@ -1213,8 +1494,8 @@ export default function App() {
               </h2>
               <p className="text-xs text-muted">
                 {isDe
-                  ? 'Live synchronisiert über Supabase Realtime • Bereit für den Buchhaltungsexport'
-                  : 'Live synced via Supabase Realtime • Ready for accounting export'}
+                  ? 'Automatisch alle 30s synchronisiert • Bereit für den Buchhaltungsexport'
+                  : 'Auto-synced every 30s • Ready for accounting export'}
               </p>
             </div>
             <div className="flex items-center gap-2 flex-wrap">
@@ -1282,7 +1563,7 @@ export default function App() {
                       <td className="py-2.5 pr-4 font-semibold">{h.rewardTitle}</td>
                       <td className="py-2.5 pr-4 text-muted">{h.partnerName}</td>
                       <td className="py-2.5 pr-4 text-muted">
-                        {h.redeemedAt ? new Date(h.redeemedAt).toLocaleString() : '-'}
+                        {h.redeemedAt ? new Date(h.redeemedAt).toLocaleString(isDe ? 'de-DE' : 'en-US') : '-'}
                       </td>
                       <td className="py-2.5 text-right font-extrabold text-dark">
                         €{Number(h.commissionRecordedEur).toFixed(2)}
@@ -1306,6 +1587,12 @@ export default function App() {
                 {isDe
                   ? 'Erstelle einen 7 Tage gültigen Einmal-Code, um weitere Kassen-Mitarbeiter einzuladen.'
                   : 'Generate a single-use 7-day invite code to onboard store staff onto your organization.'}
+                {dashboard && dashboard.partners.length > 1 && (
+                  <>
+                    {' '}
+                    ({dashboard.partners.find((p) => p.id === selectedPartnerId)?.name})
+                  </>
+                )}
               </p>
               {generatedInvite && (
                 <div className="pt-1 flex items-center gap-2 flex-wrap">
@@ -1323,7 +1610,8 @@ export default function App() {
                     {isDe ? 'Kopieren' : 'Copy'}
                   </button>
                   <span className="text-[11px] text-muted">
-                    {isDe ? 'Gültig bis' : 'Expires'}: {new Date(generatedInvite.expiresAt).toLocaleDateString()}
+                    {isDe ? 'Gültig bis' : 'Expires'}:{' '}
+                    {new Date(generatedInvite.expiresAt).toLocaleDateString(isDe ? 'de-DE' : 'en-US')}
                   </span>
                 </div>
               )}
@@ -1334,6 +1622,7 @@ export default function App() {
               onClick={async () => {
                 setBusy(true);
                 setErrorMsg(null);
+                setStatusMsg(null);
                 try {
                   const { data, error } = await supabase.rpc('partner_create_invite', {
                     p_partner_id: selectedPartnerId,
@@ -1342,7 +1631,12 @@ export default function App() {
                   const payload = data as { inviteCode: string; expiresAt: string };
                   setGeneratedInvite({ code: payload.inviteCode, expiresAt: payload.expiresAt });
                 } catch (err) {
-                  setErrorMsg(err instanceof Error ? err.message : 'Unable to generate invite code');
+                  setErrorMsg(
+                    getErrorMessage(
+                      err,
+                      isDe ? 'Einladungscode konnte nicht erstellt werden.' : 'Unable to generate invite code'
+                    )
+                  );
                 } finally {
                   setBusy(false);
                 }
@@ -1374,6 +1668,7 @@ export default function App() {
                 onClick={async () => {
                   setBusy(true);
                   setErrorMsg(null);
+                  setStatusMsg(null);
                   try {
                     const { data, error } = await supabase.rpc('admin_trigger_battle_settlement');
                     if (error) throw error;
@@ -1385,7 +1680,9 @@ export default function App() {
                     );
                     await loadDashboard();
                   } catch (err) {
-                    setErrorMsg(err instanceof Error ? err.message : 'Battle settlement failed');
+                    setErrorMsg(
+                      getErrorMessage(err, isDe ? 'Battle-Auswertung fehlgeschlagen.' : 'Battle settlement failed')
+                    );
                   } finally {
                     setBusy(false);
                   }
@@ -1400,9 +1697,9 @@ export default function App() {
               {[
                 { label: isDe ? 'Nutzer' : 'Users', val: adminOverview.counts.users },
                 { label: isDe ? 'Partner' : 'Partners', val: adminOverview.counts.partners },
-                { label: 'Waitlist Total', val: adminOverview.counts.waitlistTotal },
-                { label: 'Waitlist DOI ✓', val: adminOverview.counts.waitlistConfirmed },
-                { label: 'B2B Leads', val: adminOverview.counts.b2bInquiriesCount },
+                { label: isDe ? 'Waitlist Gesamt' : 'Waitlist Total', val: adminOverview.counts.waitlistTotal },
+                { label: isDe ? 'Waitlist DOI ✓' : 'Waitlist DOI ✓', val: adminOverview.counts.waitlistConfirmed },
+                { label: isDe ? 'B2B-Leads' : 'B2B Leads', val: adminOverview.counts.b2bInquiriesCount },
               ].map((stat) => (
                 <div key={stat.label} className="rounded-2xl bg-[#1D2E23] p-3">
                   <p className="text-[10px] font-bold uppercase text-sage">{stat.label}</p>
@@ -1416,11 +1713,11 @@ export default function App() {
                 <table className="w-full text-left text-xs">
                   <thead>
                     <tr className="border-b border-[#2B4032] text-sage uppercase">
-                      <th className="py-2 pr-4">Organization</th>
-                      <th className="py-2 pr-4">Type</th>
-                      <th className="py-2 pr-4">Contact Email</th>
-                      <th className="py-2 pr-4">Seats</th>
-                      <th className="py-2">Source</th>
+                      <th className="py-2 pr-4">{isDe ? 'Organisation' : 'Organization'}</th>
+                      <th className="py-2 pr-4">{isDe ? 'Typ' : 'Type'}</th>
+                      <th className="py-2 pr-4">{isDe ? 'Kontakt-E-Mail' : 'Contact Email'}</th>
+                      <th className="py-2 pr-4">{isDe ? 'Plätze' : 'Seats'}</th>
+                      <th className="py-2">{isDe ? 'Quelle' : 'Source'}</th>
                     </tr>
                   </thead>
                   <tbody>

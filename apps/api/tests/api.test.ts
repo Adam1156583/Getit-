@@ -111,8 +111,9 @@ describe('getit! API integration tests', () => {
         .get('/api/gdpr/export')
         .set('Authorization', `Bearer ${token}`);
       expect(exp.status).toBe(200);
-      expect(exp.body.euStorageRegion).toBe('eu-central-1');
+      expect(exp.body.euStorageRegion).toBe('eu-west-1');
       expect(exp.body.profile.email).toBe('laura@getit.de');
+      expect(Array.isArray(exp.body.clubEventRsvps)).toBe(true);
 
       const del = await request(app)
         .delete('/api/gdpr/account')
@@ -203,10 +204,23 @@ describe('getit! API integration tests', () => {
         .send({ email: 'laura@getit.de', password: 'getit2026' });
       const token = login.body.token as string;
 
+      const partnerLogin = await request(app)
+        .post('/api/auth/login')
+        .send({ email: 'partner@getit.de', password: 'partner2026' });
+      expect(partnerLogin.status).toBe(200);
+      const partnerToken = partnerLogin.body.token as string;
+
+      // Consumer cannot access partner portal endpoints
+      const forbiddenDash = await request(app)
+        .get('/api/partner/dashboard')
+        .set('Authorization', `Bearer ${token}`);
+      expect(forbiddenDash.status).toBe(403);
+      expect(forbiddenDash.body.error).toBe('FORBIDDEN_PARTNER_ACCESS');
+
       // Partner creates a new live coupon offer
       const createOffer = await request(app)
         .post('/api/partner/offers')
-        .set('Authorization', `Bearer ${token}`)
+        .set('Authorization', `Bearer ${partnerToken}`)
         .send({
           partnerId: 'ptr-supermarket',
           title: '25% off Organic Berries',
@@ -250,33 +264,35 @@ describe('getit! API integration tests', () => {
       expect(tooExpensive.status).toBe(400);
       expect(tooExpensive.body.error).toBe('INSUFFICIENT_POINTS');
 
-      // Partner validates voucher code
+      // Partner validates voucher code (userId redacted for GDPR Art. 5(1)(c))
       const validateRes = await request(app)
         .post('/api/partner/vouchers/validate')
-        .set('Authorization', `Bearer ${token}`)
+        .set('Authorization', `Bearer ${partnerToken}`)
         .send({ code: voucherCode });
       expect(validateRes.status).toBe(200);
       expect(validateRes.body.valid).toBe(true);
+      expect(validateRes.body.voucher.userId).toBeNull();
 
       // Partner marks voucher redeemed -> records €1.50 commission
       const markRes = await request(app)
         .post(`/api/partner/vouchers/${voucherCode}/redeem`)
-        .set('Authorization', `Bearer ${token}`);
+        .set('Authorization', `Bearer ${partnerToken}`);
       expect(markRes.status).toBe(200);
       expect(markRes.body.voucher.status).toBe('redeemed');
+      expect(markRes.body.voucher.userId).toBeNull();
       expect(markRes.body.commissionEarnedEur).toBe(1.5);
 
       // Double redemption blocked with 409
       const doubleRedeem = await request(app)
         .post(`/api/partner/vouchers/${voucherCode}/redeem`)
-        .set('Authorization', `Bearer ${token}`);
+        .set('Authorization', `Bearer ${partnerToken}`);
       expect(doubleRedeem.status).toBe(409);
       expect(doubleRedeem.body.error).toBe('ALREADY_REDEEMED');
 
       // Partner dashboard reflects redemption & commission
       const dashRes = await request(app)
         .get('/api/partner/dashboard')
-        .set('Authorization', `Bearer ${token}`);
+        .set('Authorization', `Bearer ${partnerToken}`);
       expect(dashRes.status).toBe(200);
       expect(dashRes.body.kpis.totalRedemptions).toBe(1);
       expect(dashRes.body.kpis.commissionRevenueEur).toBe(1.5);
@@ -410,7 +426,7 @@ describe('getit! API integration tests', () => {
     it('creates a sponsored challenge and returns 404 for unknown voucher codes', async () => {
       const login = await request(app)
         .post('/api/auth/login')
-        .send({ email: 'laura@getit.de', password: 'getit2026' });
+        .send({ email: 'partner@getit.de', password: 'partner2026' });
       const token = login.body.token as string;
 
       const beforeDash = await request(app)
@@ -431,6 +447,7 @@ describe('getit! API integration tests', () => {
         });
       expect(createChal.status).toBe(201);
       expect(createChal.body.challenge.bonusPoints).toBe(120);
+      expect(createChal.body.challenge.participantsCount).toBe(0);
 
       const afterDash = await request(app)
         .get('/api/partner/dashboard')
@@ -443,6 +460,46 @@ describe('getit! API integration tests', () => {
         .send({ code: 'GETIT-DOES-NOT-EXIST' });
       expect(unknownValidate.status).toBe(404);
       expect(unknownValidate.body.error).toBe('VOUCHER_NOT_FOUND');
+    });
+
+    it('blocks duplicate nutrition checkedItems and enforces GDPR Art. 9(2)(a) consent revocation', async () => {
+      const reg = await request(app).post('/api/auth/register').send({
+        email: 'gdpr-guard@lmu.de',
+        password: 'password123',
+        displayName: 'Consent Tester',
+        dateOfBirth: '2006-03-12',
+        gdprConsentAccepted: true,
+      });
+      const token = reg.body.token as string;
+
+      await request(app)
+        .put('/api/auth/onboarding')
+        .set('Authorization', `Bearer ${token}`)
+        .send({ selectedPillars: ['movement', 'nutrition'] });
+
+      // Sending duplicate nutrition item 3 times must NOT complete the goal
+      const dupNut = await request(app)
+        .post('/api/habits/checkin')
+        .set('Authorization', `Bearer ${token}`)
+        .send({ pillar: 'nutrition', checkedItems: ['fresh_fruit', 'fresh_fruit', 'fresh_fruit'] });
+      expect(dupNut.status).toBe(200);
+      expect(dupNut.body.log.currentValue).toBe(1);
+      expect(dupNut.body.log.completed).toBe(false);
+      expect(dupNut.body.pointsEarned).toBe(0);
+
+      // Revoking movement consent must block syncing movement with 403 HEALTH_CONSENT_REQUIRED
+      const revokeRes = await request(app)
+        .put('/api/gdpr/permissions')
+        .set('Authorization', `Bearer ${token}`)
+        .send({ movement: false, nutrition: true, sleep: true, screen_time: true });
+      expect(revokeRes.status).toBe(200);
+
+      const blockedSync = await request(app)
+        .post('/api/habits/sync')
+        .set('Authorization', `Bearer ${token}`)
+        .send({ pillar: 'movement', value: 8500, mode: 'set', source: 'manual' });
+      expect(blockedSync.status).toBe(403);
+      expect(blockedSync.body.error).toBe('HEALTH_CONSENT_REQUIRED');
     });
   });
 });

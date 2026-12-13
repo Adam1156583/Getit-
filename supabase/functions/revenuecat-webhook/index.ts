@@ -7,11 +7,14 @@ const corsHeaders = {
   'Access-Control-Allow-Methods': 'POST, OPTIONS',
 };
 
-function constantTimeEqual(a: string, b: string): boolean {
+async function constantTimeEqual(a: string, b: string): Promise<boolean> {
   const enc = new TextEncoder();
-  const ab = enc.encode(a);
-  const bb = enc.encode(b);
-  if (ab.length !== bb.length) return false;
+  const [ha, hb] = await Promise.all([
+    crypto.subtle.digest('SHA-256', enc.encode(a)),
+    crypto.subtle.digest('SHA-256', enc.encode(b)),
+  ]);
+  const ab = new Uint8Array(ha);
+  const bb = new Uint8Array(hb);
   let diff = 0;
   for (let i = 0; i < ab.length; i++) {
     diff |= ab[i] ^ bb[i];
@@ -34,8 +37,10 @@ Deno.serve(async (req: Request) => {
 
   try {
     const webhookSecret = Deno.env.get('REVENUECAT_WEBHOOK_SECRET') ?? '';
-    if (!webhookSecret) {
-      return new Response(JSON.stringify({ error: 'Webhook secret not configured' }), {
+    const supabaseUrl = Deno.env.get('SUPABASE_URL') ?? '';
+    const serviceRoleKey = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') ?? '';
+    if (!webhookSecret || !supabaseUrl || !serviceRoleKey) {
+      return new Response(JSON.stringify({ error: 'Webhook or Supabase configuration missing' }), {
         status: 503,
         headers: { ...corsHeaders, 'Content-Type': 'application/json' },
       });
@@ -43,24 +48,44 @@ Deno.serve(async (req: Request) => {
 
     const authHeader = req.headers.get('Authorization') ?? '';
     const token = authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : authHeader.trim();
-    if (!token || !constantTimeEqual(token, webhookSecret)) {
+    if (!token || !(await constantTimeEqual(token, webhookSecret))) {
       return new Response(JSON.stringify({ error: 'Unauthorized' }), {
         status: 401,
         headers: { ...corsHeaders, 'Content-Type': 'application/json' },
       });
     }
 
-    const body = (await req.json()) as {
+    let body: {
       event?: {
+        id?: string;
         type?: string;
         app_user_id?: string;
         product_id?: string;
+        new_product_id?: string;
+        event_timestamp_ms?: number;
       };
     };
+    try {
+      body = (await req.json()) as typeof body;
+    } catch {
+      return new Response(JSON.stringify({ error: 'Invalid JSON request body' }), {
+        status: 400,
+        headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+      });
+    }
 
     const eventType = String(body?.event?.type ?? '').toUpperCase();
     const appUserId = String(body?.event?.app_user_id ?? '').trim();
-    const productId = String(body?.event?.product_id ?? '').toLowerCase();
+    const effectiveProductId = String(
+      (eventType === 'PRODUCT_CHANGE' ? body?.event?.new_product_id : null) ??
+        body?.event?.product_id ??
+        ''
+    ).toLowerCase();
+    const eventId = typeof body?.event?.id === 'string' && body.event.id.trim() ? body.event.id.trim() : null;
+    const eventTimestampMs =
+      typeof body?.event?.event_timestamp_ms === 'number' && Number.isFinite(body.event.event_timestamp_ms)
+        ? Math.trunc(body.event.event_timestamp_ms)
+        : null;
 
     if (!eventType || !UUID_REGEX.test(appUserId)) {
       return new Response(JSON.stringify({ error: 'Invalid event payload or app_user_id' }), {
@@ -79,21 +104,55 @@ Deno.serve(async (req: Request) => {
       );
     }
 
-    const supabaseUrl = Deno.env.get('SUPABASE_URL') ?? '';
-    const serviceRoleKey = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') ?? '';
     const adminClient = createClient(supabaseUrl, serviceRoleKey);
 
     const { data: profile, error: fetchErr } = await adminClient
       .from('profiles')
-      .select('id, tier, streak_freezes_remaining')
+      .select('id, tier, streak_freezes_remaining, last_subscription_event_at_ms')
       .eq('id', appUserId)
-      .single();
+      .maybeSingle();
 
-    if (fetchErr || !profile) {
-      return new Response(JSON.stringify({ error: 'User profile not found' }), {
-        status: 404,
+    if (fetchErr) {
+      return new Response(JSON.stringify({ error: fetchErr.message }), {
+        status: 500,
         headers: { ...corsHeaders, 'Content-Type': 'application/json' },
       });
+    }
+
+    if (!profile) {
+      return new Response(
+        JSON.stringify({ processed: false, reason: 'profile_not_found' }),
+        { status: 200, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
+      );
+    }
+
+    if (eventId) {
+      const { error: idempErr } = await adminClient.from('revenuecat_webhook_events').insert({
+        event_id: eventId,
+        app_user_id: appUserId,
+        event_type: eventType,
+        event_timestamp_ms: eventTimestampMs,
+      });
+      if (idempErr) {
+        if (idempErr.code === '23505') {
+          return new Response(
+            JSON.stringify({ processed: false, reason: 'duplicate_event' }),
+            { status: 200, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
+          );
+        }
+        return new Response(JSON.stringify({ error: idempErr.message }), {
+          status: 500,
+          headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+        });
+      }
+    }
+
+    const prevTs = Number(profile.last_subscription_event_at_ms ?? 0);
+    if (eventTimestampMs !== null && prevTs > 0 && eventTimestampMs < prevTs) {
+      return new Response(
+        JSON.stringify({ processed: false, reason: 'stale_event' }),
+        { status: 200, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
+      );
     }
 
     let nextTier: 'free' | 'premium_monthly' | 'premium_yearly';
@@ -106,7 +165,7 @@ Deno.serve(async (req: Request) => {
       nextFreezes = Math.min(Number(profile.streak_freezes_remaining ?? 1), 1);
     } else {
       nextTier =
-        productId.includes('year') || productId.includes('annual')
+        effectiveProductId.includes('year') || effectiveProductId.includes('annual')
           ? 'premium_yearly'
           : 'premium_monthly';
       nextAdFree = true;
@@ -122,6 +181,7 @@ Deno.serve(async (req: Request) => {
         tier: nextTier,
         ad_free: nextAdFree,
         streak_freezes_remaining: nextFreezes,
+        last_subscription_event_at_ms: Math.max(prevTs, eventTimestampMs ?? 0),
       })
       .eq('id', appUserId);
 

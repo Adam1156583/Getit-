@@ -12,8 +12,9 @@ interface QRVoucherCardProps {
 }
 
 function formatCountdown(expiresAtIso: string, nowMs: number): string {
-  const diff = Math.max(0, new Date(expiresAtIso).getTime() - nowMs);
-  if (diff <= 0) return '00:00:00';
+  const expMs = new Date(expiresAtIso).getTime();
+  if (Number.isNaN(expMs) || expMs <= nowMs) return '00:00:00';
+  const diff = expMs - nowMs;
   const totalSec = Math.floor(diff / 1000);
   const hrs = Math.floor(totalSec / 3600);
   const mins = Math.floor((totalSec % 3600) / 60);
@@ -33,8 +34,9 @@ export function QRVoucherCard({ voucher }: QRVoucherCardProps) {
     };
   }, []);
 
+  const expMs = new Date(voucher.expiresAt).getTime();
   const effectiveStatus =
-    voucher.status === 'active' && new Date(voucher.expiresAt).getTime() <= nowMs
+    voucher.status === 'active' && (Number.isNaN(expMs) || expMs <= nowMs)
       ? 'expired'
       : voucher.status;
 
@@ -66,11 +68,24 @@ export function QRVoucherCard({ voucher }: QRVoucherCardProps) {
         ? 'dark'
         : 'muted';
 
+  const statusLabel =
+    effectiveStatus === 'active'
+      ? lang === 'de'
+        ? 'AKTIV'
+        : 'ACTIVE'
+      : effectiveStatus === 'redeemed'
+        ? lang === 'de'
+          ? 'EINGELÖST'
+          : 'REDEEMED'
+        : lang === 'de'
+          ? 'ABGELAUFEN'
+          : 'EXPIRED';
+
   return (
     <Card style={{ alignItems: 'center', gap: 14, padding: 22 }}>
       <View style={{ flexDirection: 'row', justifyContent: 'space-between', width: '100%', alignItems: 'center' }}>
         <LimeBadge label={voucher.discountLabel} variant="dark" />
-        <LimeBadge label={effectiveStatus.toUpperCase()} variant={badgeVariant} />
+        <LimeBadge label={statusLabel} variant={badgeVariant} />
       </View>
 
       <Text style={{ fontSize: 20, fontWeight: '900', color: COLORS.dark, textAlign: 'center' }}>
@@ -89,7 +104,12 @@ export function QRVoucherCard({ voucher }: QRVoucherCardProps) {
           borderColor: COLORS.dark,
         }}
       >
-        <QRCode value={voucher.qrPayload} size={180} color={COLORS.dark} backgroundColor="#FFFFFF" />
+        <QRCode
+          value={voucher.qrPayload || voucher.code || 'GETIT-VOUCHER'}
+          size={180}
+          color={COLORS.dark}
+          backgroundColor="#FFFFFF"
+        />
       </View>
 
       <Pressable

@@ -1,5 +1,8 @@
 import React, { createContext, useContext, useEffect, useRef, useState } from 'react';
-import { HabitPillar, HealthPermissions, PillarTargets, UserProfile } from '@getit/shared';
+import { Platform } from 'react-native';
+import * as Linking from 'expo-linking';
+import * as Notifications from 'expo-notifications';
+import { HabitPillar, HealthPermissions, PillarTargets, UserProfile, getErrorMessage } from '@getit/shared';
 import { supabase } from '../lib/supabase';
 import { api } from '../services/api';
 
@@ -42,15 +45,43 @@ function getWebRedirectUrl(): string {
   return 'getit://';
 }
 
+function detectWebRecoveryIntent(): boolean {
+  if (Platform.OS !== 'web' || typeof window === 'undefined') return false;
+  const hash = window.location?.hash ?? '';
+  const search = window.location?.search ?? '';
+  return hash.includes('type=recovery') || search.includes('type=recovery');
+}
+
+function parseParamsFromUrl(rawUrl: string): URLSearchParams {
+  const merged = new URLSearchParams();
+  const qIdx = rawUrl.indexOf('?');
+  const hIdx = rawUrl.indexOf('#');
+  if (qIdx >= 0) {
+    const qEnd = hIdx > qIdx ? hIdx : rawUrl.length;
+    new URLSearchParams(rawUrl.slice(qIdx + 1, qEnd)).forEach((v, k) => merged.set(k, v));
+  }
+  if (hIdx >= 0) {
+    new URLSearchParams(rawUrl.slice(hIdx + 1)).forEach((v, k) => merged.set(k, v));
+  }
+  return merged;
+}
+
 export function AuthProvider({ children }: { children: React.ReactNode }) {
+  const initialRecoveryIntentRef = useRef(detectWebRecoveryIntent());
   const [token, setToken] = useState<string | null>(null);
   const [user, setUser] = useState<UserProfile | null>(null);
   const [loading, setLoading] = useState(true);
-  const [passwordRecoveryMode, setPasswordRecoveryMode] = useState(false);
+  const [passwordRecoveryMode, setPasswordRecoveryMode] = useState(
+    initialRecoveryIntentRef.current
+  );
   const mountedRef = useRef(true);
   const loadSeqRef = useRef(0);
 
-  const loadSessionProfile = async (accessToken: string | null, userId: string | null) => {
+  const loadSessionProfile = async (
+    accessToken: string | null,
+    userId: string | null,
+    options?: { preserveOnError?: boolean }
+  ) => {
     const seq = ++loadSeqRef.current;
     if (!mountedRef.current) return;
     if (!accessToken || !userId) {
@@ -64,7 +95,20 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         setToken(accessToken);
         setUser(profile);
       }
-    } catch {
+    } catch (err) {
+      const msg = getErrorMessage(err, '').toLowerCase();
+      const isAuthOrMissing =
+        msg.includes('not found') ||
+        msg.includes('jwt') ||
+        msg.includes('unauthorized') ||
+        msg.includes('401') ||
+        msg.includes('403');
+      if (options?.preserveOnError && !isAuthOrMissing) {
+        if (mountedRef.current && seq === loadSeqRef.current) {
+          setToken(accessToken);
+        }
+        return;
+      }
       if (mountedRef.current && seq === loadSeqRef.current) {
         setToken(null);
         setUser(null);
@@ -75,32 +119,90 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     mountedRef.current = true;
     let active = true;
-    supabase.auth
-      .getSession()
-      .then(async ({ data }) => {
+
+    const handleIncomingUrl = async (url: string | null) => {
+      if (!url || !active) return;
+      const params = parseParamsFromUrl(url);
+      const accessToken = params.get('access_token');
+      const refreshToken = params.get('refresh_token');
+      const code = params.get('code');
+      const isRecovery = params.get('type') === 'recovery' || url.includes('reset-password');
+
+      try {
+        if (accessToken && refreshToken) {
+          await supabase.auth.setSession({
+            access_token: accessToken,
+            refresh_token: refreshToken,
+          });
+          if (isRecovery && mountedRef.current) {
+            setPasswordRecoveryMode(true);
+          }
+        } else if (code) {
+          await supabase.auth.exchangeCodeForSession(code);
+          if (isRecovery && mountedRef.current) {
+            setPasswordRecoveryMode(true);
+          }
+        }
+      } catch {
+        // Session exchange error will surface via reset screen state
+      }
+    };
+
+    const init = async () => {
+      try {
+        if (Platform.OS !== 'web') {
+          const initialUrl = await Linking.getInitialURL();
+          await handleIncomingUrl(initialUrl);
+        }
+        const { data } = await supabase.auth.getSession();
         if (!active) return;
         const session = data.session;
+        if (session && initialRecoveryIntentRef.current && mountedRef.current) {
+          setPasswordRecoveryMode(true);
+        }
         await loadSessionProfile(session?.access_token ?? null, session?.user?.id ?? null);
-      })
-      .finally(() => {
+      } finally {
         if (active) setLoading(false);
-      });
+      }
+    };
+
+    init();
 
     const { data: sub } = supabase.auth.onAuthStateChange((event, session) => {
       if (event === 'PASSWORD_RECOVERY' && mountedRef.current) {
         setPasswordRecoveryMode(true);
       }
-      loadSessionProfile(session?.access_token ?? null, session?.user?.id ?? null);
+      if (event === 'SIGNED_OUT') {
+        loadSeqRef.current++;
+        if (mountedRef.current) {
+          setPasswordRecoveryMode(false);
+          setToken(null);
+          setUser(null);
+        }
+        return;
+      }
+      loadSessionProfile(session?.access_token ?? null, session?.user?.id ?? null, {
+        preserveOnError: event === 'TOKEN_REFRESHED',
+      });
     });
+
+    const urlSub =
+      Platform.OS !== 'web'
+        ? Linking.addEventListener('url', ({ url }) => {
+            handleIncomingUrl(url);
+          })
+        : null;
 
     return () => {
       active = false;
       mountedRef.current = false;
       sub.subscription.unsubscribe();
+      urlSub?.remove();
     };
   }, []);
 
   const login = async (email: string, password: string): Promise<UserProfile> => {
+    const seq = ++loadSeqRef.current;
     const { data, error } = await supabase.auth.signInWithPassword({
       email: email.trim().toLowerCase(),
       password,
@@ -108,9 +210,11 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     if (error || !data.user || !data.session) {
       throw new Error(error?.message ?? 'Invalid email or password.');
     }
-    setToken(data.session.access_token);
     const profile = await api.getProfile(data.user.id);
-    setUser(profile);
+    if (mountedRef.current && seq === loadSeqRef.current) {
+      setToken(data.session.access_token);
+      setUser(profile);
+    }
     return profile;
   };
 
@@ -125,6 +229,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     consentVersion?: string;
     healthPermissions: HealthPermissions;
   }): Promise<{ needsEmailConfirmation: boolean; user: UserProfile | null }> => {
+    const seq = ++loadSeqRef.current;
     const emailRedirectTo = getWebRedirectUrl();
     const { data, error } = await supabase.auth.signUp({
       email: payload.email.trim().toLowerCase(),
@@ -148,9 +253,11 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     if (!data.session || !data.user) {
       return { needsEmailConfirmation: true, user: null };
     }
-    setToken(data.session.access_token);
     const profile = await api.getProfile(data.user.id);
-    setUser(profile);
+    if (mountedRef.current && seq === loadSeqRef.current) {
+      setToken(data.session.access_token);
+      setUser(profile);
+    }
     return { needsEmailConfirmation: false, user: profile };
   };
 
@@ -158,13 +265,16 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     const { error } = await supabase.auth.resend({
       type: 'signup',
       email: email.trim().toLowerCase(),
+      options: {
+        emailRedirectTo: getWebRedirectUrl(),
+      },
     });
     if (error) throw new Error(error.message);
   };
 
   const requestPasswordReset = async (email: string) => {
-    const base = getWebRedirectUrl();
-    const redirectTo = base.startsWith('http') ? base : 'getit://reset-password';
+    const base = getWebRedirectUrl().replace(/\/+$/, '');
+    const redirectTo = base.startsWith('http') ? `${base}/reset-password` : 'getit://reset-password';
     const { error } = await supabase.auth.resetPasswordForEmail(email.trim().toLowerCase(), {
       redirectTo,
     });
@@ -195,10 +305,20 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   const logout = async () => {
     loadSeqRef.current++;
-    await supabase.auth.signOut();
-    setPasswordRecoveryMode(false);
-    setToken(null);
-    setUser(null);
+    if (Platform.OS !== 'web') {
+      await Notifications.cancelAllScheduledNotificationsAsync().catch(() => {});
+    }
+    try {
+      await supabase.auth.signOut();
+    } catch {
+      // Clear local session even if signOut request fails offline
+    } finally {
+      if (mountedRef.current) {
+        setPasswordRecoveryMode(false);
+        setToken(null);
+        setUser(null);
+      }
+    }
   };
 
   return (

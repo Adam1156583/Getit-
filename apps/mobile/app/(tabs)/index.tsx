@@ -1,14 +1,16 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { Pressable, RefreshControl, ScrollView, Text, View } from 'react-native';
+import { ActivityIndicator, Pressable, RefreshControl, ScrollView, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Redirect, useFocusEffect, useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import {
   DailyHabitLog,
+  PILLAR_LABELS,
   STREAK_MILESTONE_BONUS,
   STREAK_MILESTONE_INTERVAL,
   SponsoredChallengeWithState,
   WeeklyHabitSummary,
+  getErrorMessage,
   getTimeOfDayGreeting,
 } from '@getit/shared';
 import { AdBanner } from '../../src/components/AdBanner';
@@ -26,8 +28,9 @@ import { COLORS } from '../../src/theme/tokens';
 
 export default function HomeScreen() {
   const router = useRouter();
-  const { token, user, setUser } = useAuth();
+  const { loading: authLoading, token, user, setUser } = useAuth();
   const { lang, toggleLang, t } = useLanguage();
+  const isDe = lang === 'de';
 
   const [logs, setLogs] = useState<DailyHabitLog[]>([]);
   const [challenges, setChallenges] = useState<SponsoredChallengeWithState[]>([]);
@@ -39,6 +42,9 @@ export default function HomeScreen() {
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const toastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const mountedRef = useRef(true);
+  const reqSeqRef = useRef(0);
+  const activeUserIdRef = useRef<string | null>(user?.id ?? null);
+  activeUserIdRef.current = user?.id ?? null;
 
   useEffect(() => {
     mountedRef.current = true;
@@ -48,29 +54,58 @@ export default function HomeScreen() {
     };
   }, []);
 
+  useEffect(() => {
+    reqSeqRef.current++;
+    setLogs([]);
+    setChallenges([]);
+    setWeeklySummary(null);
+    setBannerMsg(null);
+    setErrorMsg(null);
+    setInitialLoading(true);
+  }, [user?.id]);
+
   const loadToday = useCallback(async () => {
-    if (!token) return;
+    if (!token || !user?.id || !user.onboardingCompleted) return;
+    const seq = ++reqSeqRef.current;
+    const reqUid = user.id;
     const [habitRes, chalRes, summaryRes] = await Promise.all([
       api.getTodayHabits(),
       api.getActiveChallenges(),
       api.getWeeklySummary(),
     ]);
+    if (!mountedRef.current || seq !== reqSeqRef.current || activeUserIdRef.current !== reqUid) {
+      return;
+    }
     setLogs(habitRes.logs);
     setUser(habitRes.user);
     setChallenges(chalRes.challenges);
     setWeeklySummary(summaryRes);
     setErrorMsg(null);
     setInitialLoading(false);
-  }, [token, setUser]);
+  }, [token, user?.id, user?.onboardingCompleted, setUser]);
 
   useFocusEffect(
     useCallback(() => {
+      if (!token || !user?.id || !user.onboardingCompleted) return;
       loadToday().catch((err: unknown) => {
+        if (!mountedRef.current) return;
         setInitialLoading(false);
-        setErrorMsg(err instanceof Error ? err.message : 'Unable to load daily habits');
+        setErrorMsg(
+          getErrorMessage(err, isDe ? 'Gewohnheiten konnten nicht geladen werden.' : 'Unable to load daily habits')
+        );
       });
-    }, [loadToday])
+    }, [loadToday, token, user?.id, user?.onboardingCompleted, isDe])
   );
+
+  if (authLoading) {
+    return (
+      <SafeAreaView style={{ flex: 1, backgroundColor: COLORS.canvas }}>
+        <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center' }}>
+          <ActivityIndicator size="large" color={COLORS.lime} />
+        </View>
+      </SafeAreaView>
+    );
+  }
 
   if (!user || !token) {
     return <Redirect href="/(auth)/welcome" />;
@@ -85,25 +120,32 @@ export default function HomeScreen() {
     try {
       await loadToday();
     } catch (err: unknown) {
-      setErrorMsg(err instanceof Error ? err.message : 'Unable to refresh daily habits');
+      if (mountedRef.current) {
+        setErrorMsg(
+          getErrorMessage(err, isDe ? 'Aktualisierung fehlgeschlagen.' : 'Unable to refresh daily habits')
+        );
+      }
     } finally {
-      setRefreshing(false);
+      if (mountedRef.current) setRefreshing(false);
     }
   };
 
   const showRewardToast = (points: number) => {
     if (points > 0) {
       setBannerMsg(
-        lang === 'de'
+        isDe
           ? `+${points} Punkte erhalten! Bleib an deiner Serie dran.`
           : `+${points} pts earned! Keep your streak going.`
       );
       if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
-      toastTimerRef.current = setTimeout(() => setBannerMsg(null), 3500);
+      toastTimerRef.current = setTimeout(() => {
+        if (mountedRef.current) setBannerMsg(null);
+      }, 3500);
     }
   };
 
   const handleAddSteps = async () => {
+    if (busy) return;
     setBusy(true);
     setErrorMsg(null);
     try {
@@ -113,19 +155,23 @@ export default function HomeScreen() {
         mode: 'increment',
         source: 'manual',
       });
+      if (!mountedRef.current) return;
       setLogs((prev) => prev.map((l) => (l.pillar === 'movement' ? res.log : l)));
       setUser(res.user);
       showRewardToast(res.pointsEarned);
       api.getActiveChallenges().then((c) => { if (mountedRef.current) setChallenges(c.challenges); }).catch(() => {});
       api.getWeeklySummary().then((s) => { if (mountedRef.current) setWeeklySummary(s); }).catch(() => {});
     } catch (err: unknown) {
-      setErrorMsg(err instanceof Error ? err.message : 'Unable to update steps');
+      if (mountedRef.current) {
+        setErrorMsg(getErrorMessage(err, isDe ? 'Schritte konnten nicht gespeichert werden.' : 'Unable to update steps'));
+      }
     } finally {
-      setBusy(false);
+      if (mountedRef.current) setBusy(false);
     }
   };
 
   const handleSyncProvider = async (pillar: 'movement' | 'sleep' | 'screen_time', platform: 'apple' | 'google') => {
+    if (busy) return;
     setBusy(true);
     setErrorMsg(null);
     try {
@@ -143,19 +189,23 @@ export default function HomeScreen() {
         mode: 'set',
         source: snap.source,
       });
+      if (!mountedRef.current) return;
       setLogs((prev) => prev.map((l) => (l.pillar === pillar ? res.log : l)));
       setUser(res.user);
       showRewardToast(res.pointsEarned);
       api.getActiveChallenges().then((c) => { if (mountedRef.current) setChallenges(c.challenges); }).catch(() => {});
       api.getWeeklySummary().then((s) => { if (mountedRef.current) setWeeklySummary(s); }).catch(() => {});
     } catch (err: unknown) {
-      setErrorMsg(err instanceof Error ? err.message : 'Unable to sync health data');
+      if (mountedRef.current) {
+        setErrorMsg(getErrorMessage(err, isDe ? 'Gesundheitsdaten konnten nicht synchronisiert werden.' : 'Unable to sync health data'));
+      }
     } finally {
-      setBusy(false);
+      if (mountedRef.current) setBusy(false);
     }
   };
 
   const handleToggleNutritionItem = async (itemId: string) => {
+    if (busy) return;
     const nutLog = logs.find((l) => l.pillar === 'nutrition');
     const existing = nutLog?.checkedItems ?? [];
     const next = existing.includes(itemId)
@@ -168,62 +218,76 @@ export default function HomeScreen() {
         pillar: 'nutrition',
         checkedItems: next,
       });
+      if (!mountedRef.current) return;
       setLogs((prev) => prev.map((l) => (l.pillar === 'nutrition' ? res.log : l)));
       setUser(res.user);
       showRewardToast(res.pointsEarned);
       api.getActiveChallenges().then((c) => { if (mountedRef.current) setChallenges(c.challenges); }).catch(() => {});
       api.getWeeklySummary().then((s) => { if (mountedRef.current) setWeeklySummary(s); }).catch(() => {});
     } catch (err: unknown) {
-      setErrorMsg(err instanceof Error ? err.message : 'Unable to save nutrition check-in');
+      if (mountedRef.current) {
+        setErrorMsg(getErrorMessage(err, isDe ? 'Ernährungs-Check-in fehlgeschlagen.' : 'Unable to save nutrition check-in'));
+      }
     } finally {
-      setBusy(false);
+      if (mountedRef.current) setBusy(false);
     }
   };
 
   const handleDirectCheckin = async (pillar: 'sleep' | 'screen_time', value: number) => {
+    if (busy) return;
     setBusy(true);
     setErrorMsg(null);
     try {
       const res = await api.checkinHabit({ pillar, value });
+      if (!mountedRef.current) return;
       setLogs((prev) => prev.map((l) => (l.pillar === pillar ? res.log : l)));
       setUser(res.user);
       showRewardToast(res.pointsEarned);
       api.getActiveChallenges().then((c) => { if (mountedRef.current) setChallenges(c.challenges); }).catch(() => {});
       api.getWeeklySummary().then((s) => { if (mountedRef.current) setWeeklySummary(s); }).catch(() => {});
     } catch (err: unknown) {
-      setErrorMsg(err instanceof Error ? err.message : 'Unable to save habit check-in');
+      if (mountedRef.current) {
+        setErrorMsg(getErrorMessage(err, isDe ? 'Check-in konnte nicht gespeichert werden.' : 'Unable to save habit check-in'));
+      }
     } finally {
-      setBusy(false);
+      if (mountedRef.current) setBusy(false);
     }
   };
 
   const handleJoinChallenge = async (challengeId: string) => {
+    if (busy) return;
     setBusy(true);
     setErrorMsg(null);
     try {
       await api.joinSponsoredChallenge(challengeId);
       const chalRes = await api.getActiveChallenges();
-      setChallenges(chalRes.challenges);
+      if (mountedRef.current) setChallenges(chalRes.challenges);
     } catch (err: unknown) {
-      setErrorMsg(err instanceof Error ? err.message : 'Unable to join challenge');
+      if (mountedRef.current) {
+        setErrorMsg(getErrorMessage(err, isDe ? 'Beitritt zur Challenge fehlgeschlagen.' : 'Unable to join challenge'));
+      }
     } finally {
-      setBusy(false);
+      if (mountedRef.current) setBusy(false);
     }
   };
 
   const handleClaimChallenge = async (challengeId: string) => {
+    if (busy) return;
     setBusy(true);
     setErrorMsg(null);
     try {
       const res = await api.claimSponsoredChallenge(challengeId);
+      if (!mountedRef.current) return;
       setUser(res.user);
       showRewardToast(res.bonusAwarded);
       const chalRes = await api.getActiveChallenges();
-      setChallenges(chalRes.challenges);
+      if (mountedRef.current) setChallenges(chalRes.challenges);
     } catch (err: unknown) {
-      setErrorMsg(err instanceof Error ? err.message : 'Unable to claim challenge bonus');
+      if (mountedRef.current) {
+        setErrorMsg(getErrorMessage(err, isDe ? 'Challenge-Bonus konnte nicht beansprucht werden.' : 'Unable to claim challenge bonus'));
+      }
     } finally {
-      setBusy(false);
+      if (mountedRef.current) setBusy(false);
     }
   };
 
@@ -269,7 +333,7 @@ export default function HomeScreen() {
                 {t('pointsBalance')}
               </Text>
               <Text style={{ color: COLORS.lime, fontSize: 38, fontWeight: '900', letterSpacing: -1 }}>
-                {user.pointsBalance.toLocaleString()} pts
+                {user.pointsBalance.toLocaleString(isDe ? 'de-DE' : 'en-US')} pts
               </Text>
             </View>
             <Pressable
@@ -299,7 +363,7 @@ export default function HomeScreen() {
               </Text>
             </View>
             <LimeBadge
-              label={`${completedCount}/${logs.length} done`}
+              label={`${completedCount}/${logs.length} ${isDe ? 'erledigt' : 'done'}`}
               variant="lime"
             />
           </View>
@@ -307,12 +371,12 @@ export default function HomeScreen() {
           <View style={{ gap: 6 }}>
             <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
               <Text style={{ color: COLORS.sage, fontSize: 11, fontWeight: '700' }}>
-                {lang === 'de'
+                {isDe
                   ? `Serien-Meilenstein (${milestoneStep}/${STREAK_MILESTONE_INTERVAL} Tage)`
                   : `Streak Milestone (Day ${milestoneStep}/${STREAK_MILESTONE_INTERVAL})`}
               </Text>
               <Text style={{ color: COLORS.lime, fontSize: 11, fontWeight: '800' }}>
-                +{STREAK_MILESTONE_BONUS} pts bonus
+                {isDe ? `+${STREAK_MILESTONE_BONUS} Pkt Bonus` : `+${STREAK_MILESTONE_BONUS} pts bonus`}
               </Text>
             </View>
             <View style={{ height: 8, borderRadius: 999, backgroundColor: '#1D2E23', overflow: 'hidden' }}>
@@ -336,7 +400,7 @@ export default function HomeScreen() {
           >
             <Ionicons name="trophy" size={20} color={COLORS.dark} />
             <Text style={{ flex: 1, color: COLORS.dark, fontWeight: '800', fontSize: 13 }}>
-              {lang === 'de'
+              {isDe
                 ? 'Alle heutigen Ziele geschafft! Schau bei den Prämien oder Challenges vorbei.'
                 : 'All daily goals completed! Check Marketplace rewards or Sponsored Challenges.'}
             </Text>
@@ -365,7 +429,7 @@ export default function HomeScreen() {
           <Card style={{ gap: 10 }}>
             <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
               <Text style={{ fontSize: 16, fontWeight: '800', color: COLORS.dark }}>
-                {lang === 'de' ? '7-Tage Konsistenz' : '7-Day Consistency'}
+                {isDe ? '7-Tage Konsistenz' : '7-Day Consistency'}
               </Text>
               <LimeBadge
                 label={`${weeklySummary.consistencyPct}% • ${weeklySummary.activeDays}/7`}
@@ -406,7 +470,7 @@ export default function HomeScreen() {
               })}
             </View>
             <Text style={{ fontSize: 12, color: COLORS.textSecondary, fontWeight: '600' }}>
-              {lang === 'de'
+              {isDe
                 ? `+${weeklySummary.totalWeeklyPoints} Pkt in den letzten 7 Tagen gesammelt`
                 : `+${weeklySummary.totalWeeklyPoints} pts earned across the last 7 days`}
             </Text>
@@ -430,6 +494,8 @@ export default function HomeScreen() {
               key={log.id}
               log={log}
               busy={busy}
+              consentEnabled={Boolean(user.healthPermissions?.[log.pillar])}
+              onOpenConsentSettings={() => router.push('/(tabs)/profile')}
               onAddSteps={handleAddSteps}
               onSyncProvider={(platform) => {
                 if (log.pillar === 'movement' || log.pillar === 'sleep' || log.pillar === 'screen_time') {
@@ -447,48 +513,57 @@ export default function HomeScreen() {
         {challenges.length > 0 && (
           <View style={{ gap: 12, marginTop: 6 }}>
             <Text style={{ fontSize: 19, fontWeight: '900', color: COLORS.dark }}>
-              {lang === 'de' ? 'Gesponserte Challenges' : 'Sponsored Challenges'}
+              {isDe ? 'Gesponserte Challenges' : 'Sponsored Challenges'}
             </Text>
-            {challenges.map((chal) => (
-              <Card key={chal.id} style={{ gap: 10 }}>
-                <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 6 }}>
-                  <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
-                    <LimeBadge label={chal.partnerName} variant="dark" />
-                    <LimeBadge
-                      label={lang === 'de' ? 'Anzeige / Gesponsert' : 'Sponsored'}
-                      variant="muted"
-                    />
+            {challenges.map((chal) => {
+              const pillarTitle = PILLAR_LABELS[lang][chal.pillar].title;
+              return (
+                <Card key={chal.id} style={{ gap: 10 }}>
+                  <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 6 }}>
+                    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+                      <LimeBadge label={chal.partnerName} variant="dark" />
+                      <LimeBadge
+                        label={isDe ? 'Anzeige / Gesponsert' : 'Sponsored'}
+                        variant="muted"
+                      />
+                    </View>
+                    <LimeBadge label={`+${chal.bonusPoints} ${isDe ? 'Pkt' : 'pts'}`} variant="lime" />
                   </View>
-                  <LimeBadge label={`+${chal.bonusPoints} pts`} variant="lime" />
-                </View>
-                <Text style={{ fontSize: 16, fontWeight: '800', color: COLORS.dark }}>{chal.title}</Text>
-                <Text style={{ fontSize: 12, color: COLORS.textSecondary }}>{chal.goalDescription}</Text>
-                <Text style={{ fontSize: 11, fontWeight: '700', color: COLORS.sage }}>
-                  {chal.participantsCount} participants • Pillar: {chal.pillar}
-                </Text>
-                {chal.completed ? (
-                  <LimeBadge label="Bonus Claimed ✓" variant="lime" />
-                ) : !chal.joined ? (
-                  <Button
-                    title={lang === 'de' ? 'Challenge beitreten' : 'Join Challenge'}
-                    onPress={() => handleJoinChallenge(chal.id)}
-                    disabled={busy}
-                    variant="dark"
-                  />
-                ) : (
-                  <Button
-                    title={
-                      chal.eligibleToClaim
-                        ? `Claim +${chal.bonusPoints} pts`
-                        : `Complete today's ${chal.pillar} goal to claim`
-                    }
-                    onPress={() => handleClaimChallenge(chal.id)}
-                    disabled={busy || !chal.eligibleToClaim}
-                    variant="lime"
-                  />
-                )}
-              </Card>
-            ))}
+                  <Text style={{ fontSize: 16, fontWeight: '800', color: COLORS.dark }}>{chal.title}</Text>
+                  <Text style={{ fontSize: 12, color: COLORS.textSecondary }}>{chal.goalDescription}</Text>
+                  <Text style={{ fontSize: 11, fontWeight: '700', color: COLORS.sage }}>
+                    {isDe
+                      ? `${chal.participantsCount} Teilnehmende • Bereich: ${pillarTitle}`
+                      : `${chal.participantsCount} participants • Pillar: ${pillarTitle}`}
+                  </Text>
+                  {chal.completed ? (
+                    <LimeBadge label={isDe ? 'Bonus beansprucht ✓' : 'Bonus Claimed ✓'} variant="lime" />
+                  ) : !chal.joined ? (
+                    <Button
+                      title={isDe ? 'Challenge beitreten' : 'Join Challenge'}
+                      onPress={() => handleJoinChallenge(chal.id)}
+                      disabled={busy}
+                      variant="dark"
+                    />
+                  ) : (
+                    <Button
+                      title={
+                        chal.eligibleToClaim
+                          ? isDe
+                            ? `+${chal.bonusPoints} Pkt beanspruchen`
+                            : `Claim +${chal.bonusPoints} pts`
+                          : isDe
+                            ? `Heutiges Ziel „${pillarTitle}“ abschließen`
+                            : `Complete today's ${pillarTitle} goal to claim`
+                      }
+                      onPress={() => handleClaimChallenge(chal.id)}
+                      disabled={busy || !chal.eligibleToClaim}
+                      variant="lime"
+                    />
+                  )}
+                </Card>
+              );
+            })}
           </View>
         )}
       </ScrollView>
